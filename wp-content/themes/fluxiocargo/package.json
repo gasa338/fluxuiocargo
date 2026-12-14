@@ -1,0 +1,13 @@
+{
+  "name": "fluxiocargo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WordPress tema Fluxiocargo za sajt Transportna berza",
+  "scripts": {
+    "build": "tailwindcss -i ./assets/src/app.css -o ./assets/css/app.css --minify",
+    "watch": "tailwindcss -i ./assets/src/app.css -o ./assets/css/app.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  }
+}

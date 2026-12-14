@@ -1,0 +1,14 @@
+/*
+Theme Name:   Fluxiocargo
+Theme URI:    https://transportnaberza.com/
+Author:       Transportna berza
+Description:  Tema za sajt "Transportna berza" - berza utovara, slobodnih kamiona i skladišta. Firme (nalogodavci, prevoznici) i vozači sa kamionom se registruju, objavljuju oglase i plaćaju mesečnu pretplatu preko WooCommerce-a. Zahteva: WooCommerce (naplata), preporučeno: Yoast SEO, Contact Form 7.
+Version:      1.0.0
+Requires at least: 6.4
+Requires PHP: 8.0
+Text Domain:  fluxiocargo
+License:      Proprietary
+
+Stilovi teme se pišu u Tailwind-u: assets/src/app.css  ->  build u assets/css/app.css (npm run build).
+Ovaj fajl služi samo kao zaglavlje teme za WordPress.
+*/
