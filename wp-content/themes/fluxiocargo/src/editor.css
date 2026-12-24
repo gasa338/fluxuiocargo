@@ -1,0 +1,11 @@
+/*
+ * Stil za blok editor (add_editor_style → assets/css/editor.css): informativne stranice
+ * u editoru izgledaju kao na sajtu. Build: npm run build.
+ */
+@import "./tokeni.css";
+@import "./info.css";
+
+body {
+	font-family: "Manrope", ui-sans-serif, system-ui, sans-serif;
+	color: var(--color-foreground);
+}

@@ -1,0 +1,468 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://transportnaberza.com/schema/json-uvoz-1.1.json",
+	"title": "Transportna berza – uvoz utovara i slobodnih kamiona (v1.1)",
+	"type": "object",
+	"required": [
+		"version",
+		"source",
+		"generated_at",
+		"companies"
+	],
+	"properties": {
+		"version": {
+			"enum": [
+				"1.0",
+				"1.1"
+			]
+		},
+		"source": {
+			"type": "string",
+			"pattern": "^[a-z0-9-]{2,20}$"
+		},
+		"generated_at": {
+			"type": "string",
+			"format": "date-time"
+		},
+		"mode": {
+			"enum": [
+				"delta",
+				"full"
+			],
+			"default": "delta"
+		},
+		"companies": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/company"
+			}
+		},
+		"loads": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/load"
+			}
+		},
+		"trucks": {
+			"type": "array",
+			"items": {
+				"$ref": "#/$defs/truck"
+			}
+		},
+		"deleted": {
+			"type": "object",
+			"properties": {
+				"loads": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/id"
+					}
+				},
+				"trucks": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/id"
+					}
+				}
+			},
+			"additionalProperties": false
+		}
+	},
+	"$defs": {
+		"id": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 64
+		},
+		"country": {
+			"type": "string",
+			"pattern": "^[A-Z]{2}$"
+		},
+		"date": {
+			"type": "string",
+			"format": "date"
+		},
+		"lookup": {
+			"oneOf": [
+				{
+					"type": "integer",
+					"minimum": 1
+				},
+				{
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 100
+				}
+			]
+		},
+		"place": {
+			"type": "object",
+			"properties": {
+				"country": {
+					"$ref": "#/$defs/country"
+				},
+				"city": {
+					"type": "string",
+					"maxLength": 100
+				},
+				"zip": {
+					"type": [
+						"string",
+						"null"
+					],
+					"maxLength": 20
+				},
+				"date": {
+					"$ref": "#/$defs/date"
+				},
+				"date_to": {
+					"type": [
+						"string",
+						"null"
+					],
+					"format": "date"
+				},
+				"address": {
+					"type": [
+						"string",
+						"null"
+					],
+					"maxLength": 190
+				},
+				"lat": {
+					"type": [
+						"number",
+						"null"
+					],
+					"minimum": -90,
+					"maximum": 90
+				},
+				"lng": {
+					"type": [
+						"number",
+						"null"
+					],
+					"minimum": -180,
+					"maximum": 180
+				}
+			}
+		},
+		"contact": {
+			"type": "object",
+			"properties": {
+				"name": {
+					"type": "string",
+					"maxLength": 190
+				},
+				"phone": {
+					"type": "string",
+					"maxLength": 50
+				},
+				"email": {
+					"type": "string",
+					"format": "email"
+				},
+				"preference": {
+					"enum": [
+						"any",
+						"phone",
+						"email"
+					]
+				}
+			}
+		},
+		"company": {
+			"type": "object",
+			"required": [
+				"external_id",
+				"name",
+				"country"
+			],
+			"properties": {
+				"external_id": {
+					"$ref": "#/$defs/id"
+				},
+				"name": {
+					"type": "string",
+					"maxLength": 190
+				},
+				"tax_id": {
+					"type": "string",
+					"maxLength": 30
+				},
+				"reg_number": {
+					"type": "string",
+					"maxLength": 30
+				},
+				"type": {
+					"enum": [
+						"shipper",
+						"carrier",
+						"driver"
+					]
+				},
+				"country": {
+					"$ref": "#/$defs/country"
+				},
+				"city": {
+					"type": "string",
+					"maxLength": 100
+				},
+				"address": {
+					"type": "string",
+					"maxLength": 190
+				},
+				"zip": {
+					"type": "string",
+					"maxLength": 20
+				},
+				"phone": {
+					"type": "string",
+					"maxLength": 50
+				},
+				"email": {
+					"type": "string",
+					"maxLength": 190
+				},
+				"website": {
+					"type": "string",
+					"maxLength": 190
+				}
+			}
+		},
+		"load": {
+			"type": "object",
+			"required": [
+				"external_id",
+				"company_external_id",
+				"updated_at",
+				"from",
+				"to"
+			],
+			"properties": {
+				"external_id": {
+					"$ref": "#/$defs/id"
+				},
+				"company_external_id": {
+					"$ref": "#/$defs/id"
+				},
+				"updated_at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"status": {
+					"enum": [
+						"active",
+						"deleted"
+					],
+					"default": "active"
+				},
+				"from": {
+					"allOf": [
+						{
+							"$ref": "#/$defs/place"
+						},
+						{
+							"required": [
+								"country",
+								"city",
+								"date"
+							]
+						}
+					]
+				},
+				"to": {
+					"allOf": [
+						{
+							"$ref": "#/$defs/place"
+						},
+						{
+							"required": [
+								"country",
+								"city"
+							]
+						}
+					]
+				},
+				"stops": {
+					"type": "array",
+					"maxItems": 10,
+					"items": {
+						"allOf": [
+							{
+								"$ref": "#/$defs/place"
+							},
+							{
+								"type": "object",
+								"required": [
+									"type",
+									"country",
+									"city"
+								],
+								"properties": {
+									"type": {
+										"enum": [
+											"pickup",
+											"delivery"
+										]
+									}
+								}
+							}
+						]
+					}
+				},
+				"cargo": {
+					"type": "object",
+					"properties": {
+						"weight_t": {
+							"type": "number",
+							"minimum": 0
+						},
+						"length_m": {
+							"type": "number",
+							"minimum": 0
+						},
+						"height_m": {
+							"type": "number",
+							"minimum": 0
+						},
+						"volume_m3": {
+							"type": "number",
+							"minimum": 0
+						},
+						"pallets": {
+							"type": "integer",
+							"minimum": 0
+						},
+						"description": {
+							"type": "string",
+							"maxLength": 2000
+						}
+					}
+				},
+				"vehicle_types": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/lookup"
+					}
+				},
+				"trailer_types": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/lookup"
+					}
+				},
+				"price": {
+					"type": "object",
+					"properties": {
+						"amount": {
+							"type": "number",
+							"minimum": 0
+						},
+						"currency": {
+							"enum": [
+								"EUR",
+								"RSD",
+								"BAM",
+								"USD"
+							]
+						}
+					}
+				},
+				"distance_km": {
+					"type": "integer",
+					"minimum": 0
+				},
+				"contact": {
+					"$ref": "#/$defs/contact"
+				}
+			}
+		},
+		"truck": {
+			"type": "object",
+			"required": [
+				"external_id",
+				"company_external_id",
+				"updated_at",
+				"vehicle_type",
+				"from",
+				"date_from"
+			],
+			"properties": {
+				"external_id": {
+					"$ref": "#/$defs/id"
+				},
+				"company_external_id": {
+					"$ref": "#/$defs/id"
+				},
+				"updated_at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"status": {
+					"enum": [
+						"active",
+						"deleted"
+					],
+					"default": "active"
+				},
+				"vehicle_type": {
+					"$ref": "#/$defs/lookup"
+				},
+				"trailer_type": {
+					"$ref": "#/$defs/lookup"
+				},
+				"from": {
+					"allOf": [
+						{
+							"$ref": "#/$defs/place"
+						},
+						{
+							"required": [
+								"country",
+								"city"
+							]
+						}
+					]
+				},
+				"to": {
+					"$ref": "#/$defs/place"
+				},
+				"date_from": {
+					"$ref": "#/$defs/date"
+				},
+				"date_to": {
+					"type": [
+						"string",
+						"null"
+					],
+					"format": "date"
+				},
+				"capacity": {
+					"type": "object",
+					"properties": {
+						"weight_t": {
+							"type": "number",
+							"minimum": 0
+						},
+						"length_m": {
+							"type": "number",
+							"minimum": 0
+						},
+						"height_m": {
+							"type": "number",
+							"minimum": 0
+						}
+					}
+				},
+				"description": {
+					"type": "string",
+					"maxLength": 2000
+				},
+				"contact": {
+					"$ref": "#/$defs/contact"
+				}
+			}
+		}
+	}
+}

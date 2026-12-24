@@ -1,91 +1,114 @@
 <?php
 /**
- * Fluxiocargo - glavni fajl teme.
+ * Fluxiocargo (Transportna berza) – functions and definitions.
  *
- * Ovaj fajl ne sadrži logiku. Samo definiše konstante i učitava module
- * iz foldera inc/. Svaka funkcionalnost živi u svom fajlu/folderu:
+ * Ovaj fajl samo učitava fajlove. Svaka grupa funkcionalnosti ima svoj fajl,
+ * a veće celine su MODULI u svojim folderima (svaki ima README.md):
  *
- *   inc/core/          osnova teme (setup, assets, helperi, opcije teme, aktivacija)
- *   inc/data/          statični podaci (države)
- *   inc/database/      kreiranje tabela, šifarnici (lookups), početni podaci
- *   inc/accounts/      firme, članovi, registracija, prijava, profil, vozni park
- *   inc/listings/      oglasi: utovari (loads), slobodni kamioni (trucks), skladišta (warehouses)
- *   inc/subscriptions/ pretplata, WooCommerce naplata, podsetnici (cron)
- *   inc/emails/        slanje HTML mejlova preko šablona iz templates/emails/
- *   inc/seo/           Yoast SEO integracija
- *   inc/forms/         Contact Form 7 integracija
- *   inc/admin/         admin stranice (firme, oglasi, šifarnici)
+ *  inc/setup.php         – podrška teme, CSS/JS, stranice aplikacije, aktivacija, zaštita wp-admina
+ *  inc/helpers.php       – pomoćne funkcije (fc_view, fc_page_url, datumi, brojevi, ikonice)
+ *  inc/opcije.php        – opcije teme (Berza → Podešavanja)
+ *  inc/poruke.php        – poruke posle akcija (?fc_notice=) i čuvanje unosa forme posle greške
+ *  inc/polja.php         – HTML polja (select država, šifarnika…)
+ *  inc/drzave.php        – države (ISO2) i zastavice
+ *  inc/baza.php          – SVE custom tabele (wp_fc_*) – dbDelta, verzija baze
+ *  inc/sifarnici.php     – šifarnici (tipovi vozila, nadgradnje, skladišta) + početni podaci
+ *  inc/firme.php         – firme i članovi firmi
+ *  inc/pristup.php       – ko šta sme da vidi i radi
+ *  inc/auth.php          – registracija, aktivacija mejlom, prijava, odjava
+ *  inc/istorija.php      – istorija naloga (šta se kada desilo) + izvoz CSV
+ *  inc/mejlovi.php       – HTML mejlovi iz views/mejlovi/
+ *  inc/blokovi.php       – stilovi blokova (izgled u theme.json), kategorije sekcija, ikonice za sekcije
+ *  inc/shortcodes.php    – ekrani aplikacije (shortcode + blok "fc/ekran") → views/
+ *  inc/info-stranice.php – informativne SEO stranice (patterns/fc-*.php) i meniji
+ *  inc/seo.php           – Yoast integracija, meta/OG/JSON-LD bez plugina, noindex, sitemap
+ *  inc/cf7.php           – Contact Form 7
+ *  inc/uvoz.php          – uvoz: migracija sa starog sajta (dp_*), prenos oglasa iz v1.1, CSV/JSON test podaci
+ *  inc/demo.php          – demo podaci (7 firmi u svim stanjima pretplate + oglasi, prijave, promo)
  *
- * Dokumentacija: docs/README.md
+ *  berza/       – MODUL BERZA: utovari, slobodni kamioni, skladišta, ostale usluge (CPT + ravna tabela),
+ *                 prijave na oglase, ekskluzivno preuzimanje, isticanje (promo) oglasa
+ *  pretplata/   – MODUL PRETPLATA: generalni promo period, pravila, WooCommerce naplata, podsetnici (cron), cenovnik
+ *  dashboard/   – MODUL KONTROLNA TABLA: "Moj nalog" (tabovi, okvir, firma, korisnici, vozni park)
+ *  mejlovi/     – MODUL MEJLOVI: Berza → Mejlovi (spisak, uključi/isključi, naslov i tekst, pregled, dnevnik)
+ *  whatsapp/    – MODUL WHATSAPP: plaćeni paketi obaveštenja o utovarima (odmah / dnevno / više puta dnevno)
+ *  imenik/      – MODUL IMENIK: lista firmi i vozača, profili, praćenje, pregledani oglasi
+ *  poslovi/     – MODUL POSLOVI: dodela tereta (samo jednom), ponuda izabranom prevozniku, nalog za prevoz,
+ *                 potvrda prevoza, štampa dokumenata, broj saradnji između firmi (izdvojen za nadogradnju)
+ *  baza-znanja/ – MODUL BAZA ZNANJA: CPT fc_kb + kategorije/uloge/oznake, uputstva "?" u popup-u (fc_pomoc())
+ *  admin/       – MODUL ADMIN: meni "Berza" (firme, promocije i pravila, oglasi, šifarnici, uvoz)
+ *
+ *  views/       – ekrani (Tailwind), views/partials/ – delovi koji se ponavljaju, views/mejlovi/
+ *  templates/, parts/, patterns/ – blok tema (po strukturi Twenty Twenty-Five)
+ *  src/         – Tailwind v4 (tokeni.css = boje/fontovi) → npm run build → assets/css/fluxiocargo.css
+ *  docs/        – dokumentacija, docs/DNEVNIK-RADA.md = sve urađeno po unosima
  *
  * @package fluxiocargo
  */
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FC_VERSION', '1.0.0' );
-define( 'FC_DB_VERSION', '1.0.0' ); // Povećati kada se menja struktura tabela (inc/database/schema.php).
+define( 'FC_VERSION', '1.4.0' );
+define( 'FC_DB_VERSION', '1.4.0' ); // Povećati kada se menja struktura tabela (inc/baza.php).
+define( 'FC_NAZIV', 'Transportna berza' ); // Naziv aplikacije (mejlovi, podnožje).
 define( 'FC_DIR', get_template_directory() );
 define( 'FC_URI', get_template_directory_uri() );
 
-/**
- * Lista modula koji se učitavaju. Redosled je bitan: core i database prvi.
- * Novi modul = novi fajl + jedan red ovde.
- */
-$fc_modules = array(
-	// Osnova.
-	'inc/core/helpers.php',
-	'inc/core/options.php',
-	'inc/core/setup.php',
-	'inc/core/assets.php',
-	'inc/core/notices.php',
-	'inc/core/form-fields.php',
-	'inc/core/activation.php',
-
-	// Podaci i baza.
-	'inc/data/countries.php',
-	'inc/database/schema.php',
-	'inc/database/lookups.php',
-	'inc/database/seed.php',
-
-	// Nalozi.
-	'inc/accounts/companies.php',
-	'inc/accounts/access.php',
-	'inc/accounts/registration.php',
-	'inc/accounts/login.php',
-	'inc/accounts/profile.php',
-	'inc/accounts/vehicles.php',
-
-	// Oglasi.
-	'inc/listings/common.php',
-	'inc/listings/distance.php',
-	'inc/listings/loads.php',
-	'inc/listings/trucks.php',
-	'inc/listings/warehouses.php',
-	'inc/listings/handlers.php',
-	'inc/listings/ajax.php',
-
-	// Pretplata i naplata.
-	'inc/subscriptions/subscription.php',
-	'inc/subscriptions/woocommerce.php',
-	'inc/subscriptions/reminders.php',
-
-	// Mejlovi, SEO, forme.
-	'inc/emails/mailer.php',
-	'inc/seo/yoast.php',
-	'inc/forms/cf7.php',
+$fc_files = array(
+	'helpers',
+	'opcije',
+	'poruke',
+	'polja',
+	'drzave',
+	'baza',
+	'sifarnici',
+	'firme',
+	'pristup',
+	'auth',
+	'istorija',
+	'mejlovi',
+	'setup',
+	'blokovi',
+	'shortcodes',
+	'info-stranice',
+	'seo',
+	'cf7',
+	'uvoz',
+	'demo',
+	'test-podaci',
 );
 
-foreach ( $fc_modules as $fc_module ) {
-	require_once FC_DIR . '/' . $fc_module;
+foreach ( $fc_files as $fc_file ) {
+	require_once FC_DIR . '/inc/' . $fc_file . '.php';
 }
 
-// Admin moduli se učitavaju samo u administraciji.
+// Modul berza (folder berza/): oglasi, prijave, isticanje.
+require_once FC_DIR . '/berza/berza.php';
+
+// Modul pretplata (folder pretplata/): pravila, WooCommerce, podsetnici.
+require_once FC_DIR . '/pretplata/pretplata.php';
+
+// Modul kontrolna tabla (folder dashboard/): "Moj nalog".
+require_once FC_DIR . '/dashboard/dashboard.php';
+
+// Modul mejlovi (folder mejlovi/): spisak svih mejlova, izmena teksta, pregled, dnevnik.
+require_once FC_DIR . '/mejlovi/mejlovi.php';
+
+// Modul WhatsApp (folder whatsapp/): plaćena obaveštenja o novim utovarima.
+require_once FC_DIR . '/whatsapp/whatsapp.php';
+
+// Modul imenik (folder imenik/): lista firmi i vozača, profili, praćenje, pregledani oglasi.
+require_once FC_DIR . '/imenik/imenik.php';
+
+// Modul poslovi (folder poslovi/): dodela tereta, ponuda prevozniku, nalog za prevoz i potvrda, saradnja.
+require_once FC_DIR . '/poslovi/poslovi.php';
+
+// Modul baza znanja (folder baza-znanja/): CPT uputstava + taksonomije, "?" uputstva u popup-u.
+require_once FC_DIR . '/baza-znanja/baza-znanja.php';
+
+// Modul admin (folder admin/): samo u administraciji.
 if ( is_admin() ) {
-	require_once FC_DIR . '/inc/admin/menu.php';
-	require_once FC_DIR . '/inc/admin/companies.php';
-	require_once FC_DIR . '/inc/admin/listings.php';
-	require_once FC_DIR . '/inc/admin/lookups.php';
+	require_once FC_DIR . '/admin/admin.php';
 }
 
 /**

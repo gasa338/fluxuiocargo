@@ -1,0 +1,88 @@
+/*
+ * Informativne stranice (templates/page-info.html) i obične stranice/blog (page.html, single.html).
+ * Sadržaj dolazi iz editora (patterns/fc-*.php), pa stilizujemo blokove po klasama.
+ * Pravila su van slojeva (@layer) da bi bila jača od podrazumevanih stilova blokova.
+ */
+
+/* Sekcije šablona (fc_b_sekcija u inc/info-stranice.php) */
+.fc-info .fc-hero {
+	background: var(--color-secondary);
+	color: #fff;
+	padding: 4rem 1rem;
+}
+.fc-info .fc-hero h1,
+.fc-info .fc-hero h2 {
+	color: #fff;
+}
+.fc-info .fc-sekcija {
+	padding: 3.5rem 1rem;
+}
+.fc-info .fc-sekcija-siva {
+	background: var(--color-muted);
+}
+.fc-info .fc-nadnaslov {
+	color: var(--color-primary);
+	font-size: 0.8rem;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+.fc-info .fc-display {
+	font-size: clamp(2rem, 5vw, 3.25rem);
+	font-weight: 800;
+	line-height: 1.1;
+}
+.fc-info .fc-uvod {
+	font-size: 1.15rem;
+	max-width: 46rem;
+	opacity: 0.85;
+}
+.fc-info .fc-naslov-sekcije {
+	font-size: 1.75rem;
+	margin-bottom: 1.25rem;
+}
+.fc-info .fc-kolone .wp-block-column {
+	background: #fff;
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-xl);
+	padding: 1.5rem;
+}
+.fc-info .fc-kolone h3 {
+	font-size: 1.1rem;
+	margin-bottom: 0.5rem;
+}
+.fc-info ul.wp-block-list {
+	list-style: disc;
+	padding-left: 1.5rem;
+}
+.fc-info ul.wp-block-list li + li {
+	margin-top: 0.5rem;
+}
+
+/* Česta pitanja (blok Detalji) */
+.fc-faq {
+	background: #fff;
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius-lg);
+	padding: 1rem 1.25rem;
+	margin-bottom: 0.75rem;
+}
+.fc-faq summary {
+	cursor: pointer;
+	font-weight: 600;
+	color: var(--color-secondary);
+}
+.fc-faq p {
+	margin-top: 0.75rem;
+	color: var(--color-muted-foreground);
+}
+
+/* Tekstualne stranice i blog */
+.fc-tekst h1 { font-size: 2.25rem; margin-bottom: 1rem; }
+.fc-tekst h2 { font-size: 1.5rem; margin: 2rem 0 0.75rem; }
+.fc-tekst h3 { font-size: 1.25rem; margin: 1.5rem 0 0.5rem; }
+.fc-tekst p, .fc-tekst ul, .fc-tekst ol { margin-bottom: 1rem; }
+.fc-tekst ul { list-style: disc; padding-left: 1.5rem; }
+.fc-tekst ol { list-style: decimal; padding-left: 1.5rem; }
+.fc-tekst a { color: var(--color-primary); text-decoration: underline; }
+.fc-tekst img { border-radius: var(--radius-lg); height: auto; max-width: 100%; }

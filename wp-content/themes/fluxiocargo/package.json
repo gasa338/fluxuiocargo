@@ -1,13 +1,18 @@
 {
   "name": "fluxiocargo",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "WordPress tema Fluxiocargo za sajt Transportna berza",
-  "scripts": {
-    "build": "tailwindcss -i ./assets/src/app.css -o ./assets/css/app.css --minify",
-    "watch": "tailwindcss -i ./assets/src/app.css -o ./assets/css/app.css --watch"
+  "description": "Transportna berza – WordPress blok tema (Tailwind CSS v4)",
+  "author": "Fluxio",
+  "engines": {
+    "node": ">=20.10.0"
   },
   "devDependencies": {
-    "tailwindcss": "^3.4.17"
+    "@tailwindcss/cli": "^4.1.0",
+    "tailwindcss": "^4.1.0"
+  },
+  "scripts": {
+    "build": "tailwindcss -i ./src/tailwind.css -o ./assets/css/fluxiocargo.css --minify && tailwindcss -i ./src/editor.css -o ./assets/css/editor.css --minify",
+    "watch": "tailwindcss -i ./src/tailwind.css -o ./assets/css/fluxiocargo.css --watch"
   }
 }
