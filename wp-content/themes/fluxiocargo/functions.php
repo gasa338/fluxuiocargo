@@ -11,9 +11,11 @@
  *  inc/poruke.php        – poruke posle akcija (?fc_notice=) i čuvanje unosa forme posle greške
  *  inc/polja.php         – HTML polja (select država, šifarnika…)
  *  inc/drzave.php        – države (ISO2) i zastavice
- *  inc/baza.php          – SVE custom tabele (wp_fc_*) – dbDelta, verzija baze
- *  inc/sifarnici.php     – šifarnici (tipovi vozila, nadgradnje, skladišta) + početni podaci
- *  inc/firme.php         – firme i članovi firmi
+ *  inc/baza.php          – custom tabele (indeks oglasa, dnevnici, PTT) – dbDelta, verzija baze
+ *  inc/meta-polja.php    – META POLJA: register_post_meta + meta box + čuvanje iz jednog spiska polja
+ *  inc/firme.php         – funkcije nad firmama (CPT fc_firma) i korisnicima firmi
+ *  inc/korisnik-meta.php – user meta korisnika (firma, uloga, telefon, praćenje) + polja na profilu u adminu
+ *  inc/migracija-cpt.php – jednokratni prenos iz starih tabela u CPT/meta/taksonomije (v2.0), obnova indeksa
  *  inc/pristup.php       – ko šta sme da vidi i radi
  *  inc/auth.php          – registracija, aktivacija mejlom, prijava, odjava
  *  inc/istorija.php      – istorija naloga (šta se kada desilo) + izvoz CSV
@@ -26,6 +28,8 @@
  *  inc/uvoz.php          – uvoz: migracija sa starog sajta (dp_*), prenos oglasa iz v1.1, CSV/JSON test podaci
  *  inc/demo.php          – demo podaci (7 firmi u svim stanjima pretplate + oglasi, prijave, promo)
  *
+ *  cpt/         – CUSTOM POST TYPES: firma, vozilo, oglasi (utovar, kamion, skladiste, usluga), prijava,
+ *                 taksonomije (šifarnici) – svaki fajl ima registraciju, SPISAK META POLJA i meta box
  *  berza/       – MODUL BERZA: utovari, slobodni kamioni, skladišta, ostale usluge (CPT + ravna tabela),
  *                 prijave na oglase, ekskluzivno preuzimanje, isticanje (promo) oglasa
  *  pretplata/   – MODUL PRETPLATA: generalni promo period, pravila, WooCommerce naplata, podsetnici (cron), cenovnik
@@ -48,8 +52,8 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'FC_VERSION', '1.4.0' );
-define( 'FC_DB_VERSION', '1.4.0' ); // Povećati kada se menja struktura tabela (inc/baza.php).
+define( 'FC_VERSION', '2.0.0' );
+define( 'FC_DB_VERSION', '2.0.0' ); // Povećati kada se menja struktura tabela (inc/baza.php).
 define( 'FC_NAZIV', 'Transportna berza' ); // Naziv aplikacije (mejlovi, podnožje).
 define( 'FC_DIR', get_template_directory() );
 define( 'FC_URI', get_template_directory_uri() );
@@ -61,8 +65,9 @@ $fc_files = array(
 	'polja',
 	'drzave',
 	'baza',
-	'sifarnici',
+	'meta-polja',
 	'firme',
+	'korisnik-meta',
 	'pristup',
 	'auth',
 	'istorija',
@@ -76,10 +81,16 @@ $fc_files = array(
 	'uvoz',
 	'demo',
 	'test-podaci',
+	'migracija-cpt',
 );
 
 foreach ( $fc_files as $fc_file ) {
 	require_once FC_DIR . '/inc/' . $fc_file . '.php';
+}
+
+// Custom Post Types i taksonomije (folder cpt/): svaki CPT u svom fajlu sa spiskom meta polja.
+foreach ( array( 'taksonomije', 'firma', 'vozilo', 'oglasi', 'utovar', 'kamion', 'skladiste', 'usluga', 'prijava' ) as $fc_cpt ) {
+	require_once FC_DIR . '/cpt/' . $fc_cpt . '.php';
 }
 
 // Modul berza (folder berza/): oglasi, prijave, isticanje.

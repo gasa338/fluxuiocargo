@@ -32,7 +32,7 @@ endif;
 				<span class="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary-soft font-bold text-primary"><?php echo esc_html( mb_strtoupper( mb_substr( $fc_c->name, 0, 1 ) ) ); ?></span>
 				<span class="min-w-0">
 					<span class="block truncate font-semibold text-secondary"><?php echo esc_html( $fc_c->name ); ?></span>
-					<span class="block text-xs text-muted-foreground"><?php echo esc_html( ( $fc_tipovi[ $fc_c->type ] ?? '' ) . ' · ' . $fc_c->city ); ?> · <?php printf( esc_html__( 'pratite od %s', 'fluxiocargo' ), esc_html( fc_date( $fc_c->followed_at ) ) ); ?></span>
+					<span class="block text-xs text-muted-foreground"><?php echo esc_html( ( $fc_tipovi[ $fc_c->type ] ?? '' ) . ' · ' . $fc_c->city ); ?></span>
 				</span>
 			</a>
 			<div class="flex items-center gap-2">

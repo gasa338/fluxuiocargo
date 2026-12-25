@@ -41,14 +41,18 @@ function fc_demo_purge( $quiet = false ) {
 	foreach ( $posts as $id ) {
 		wp_delete_post( (int) $id, true );
 	}
-	$companies = $wpdb->get_col( 'SELECT id FROM ' . fc_table( 'companies' ) . " WHERE email LIKE 'demo-%@example.com'" ); // phpcs:ignore
+	$companies = fc_company_ids( array( array( 'key' => '_fc_email', 'value' => 'demo-%@example.com', 'compare' => 'LIKE' ) ), array( 'post_status' => 'any' ) );
 	foreach ( $companies as $id ) {
-		foreach ( array( 'members', 'vehicles', 'payments', 'email_log' ) as $t ) {
+		foreach ( array( 'payments', 'email_log' ) as $t ) {
 			$wpdb->delete( fc_table( $t ), array( 'company_id' => (int) $id ) );
 		}
-		$wpdb->delete( fc_table( 'applications' ), array( 'company_id' => (int) $id ) );
-		$wpdb->delete( fc_table( 'applications' ), array( 'owner_company_id' => (int) $id ) );
-		$wpdb->delete( fc_table( 'companies' ), array( 'id' => (int) $id ) );
+		// Vozila, prijave i poslovi firme (CPT-ovi).
+		foreach ( array( 'fc_vozilo' => '_fc_company_id', 'fc_prijava' => '_fc_company_id', 'fc_posao' => '_fc_shipper_company_id' ) as $post_type => $kljuc ) {
+			foreach ( get_posts( array( 'post_type' => $post_type, 'post_status' => 'any', 'posts_per_page' => -1, 'fields' => 'ids', 'meta_key' => $kljuc, 'meta_value' => (int) $id ) ) as $post_id ) { // phpcs:ignore WordPress.DB.SlowDBQuery
+				wp_delete_post( $post_id, true );
+			}
+		}
+		wp_delete_post( (int) $id, true );
 	}
 	$users = $wpdb->get_col( "SELECT user_id FROM {$wpdb->usermeta} WHERE meta_key = '_fc_demo'" );
 	foreach ( $users as $id ) {
@@ -190,8 +194,7 @@ function fc_demo_seed( $n_loads = 60 ) {
 	$vehicles = array();
 	foreach ( array( 'carrier', 'driver', 'vip' ) as $k ) {
 		for ( $i = 0; $i < 2; $i++ ) {
-			$wpdb->insert(
-				fc_table( 'vehicles' ),
+			$vehicles[ $k ][] = fc_save_vehicle(
 				array(
 					'company_id'      => $acc[ $k ][1],
 					'plate'           => fc_demo_pick( array( 'BG', 'NS', 'NI', 'KG' ) ) . '-' . wp_rand( 100, 999 ) . '-' . fc_demo_pick( array( 'AA', 'TR', 'KX', 'ZD' ) ),
@@ -200,11 +203,8 @@ function fc_demo_seed( $n_loads = 60 ) {
 					'capacity_t'      => fc_demo_pick( array( 3.5, 7.5, 12, 24 ) ),
 					'length_m'        => fc_demo_pick( array( 4.2, 7.2, 13.6 ) ),
 					'height_m'        => 2.7,
-					'active'          => 1,
-					'created_at'      => current_time( 'mysql' ),
 				)
 			);
-			$vehicles[ $k ][] = (int) $wpdb->insert_id;
 		}
 	}
 

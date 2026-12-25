@@ -6,8 +6,8 @@ Fajlovi: `inc/auth.php`, `inc/firme.php`, `inc/pristup.php`, modul `dashboard/` 
 ## Model
 
 ```
-WP korisnik (uloga fc_member) ──fc_members (owner|employee, telefon, pozicija, aktivacioni ključ)──► Firma (fc_companies)
-                                                                                                      ├─ vozila (fc_vehicles)
+WP korisnik (uloga fc_member) ──user meta _fc_firma_id, _fc_uloga (owner|manager|employee), _fc_telefon…──► Firma (CPT fc_firma)
+                                                                                                      ├─ vozila (CPT fc_vozilo)
                                                                                                       └─ oglasi (CPT, company_id u tabeli)
 ```
 

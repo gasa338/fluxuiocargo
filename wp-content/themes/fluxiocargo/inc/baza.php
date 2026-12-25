@@ -2,28 +2,29 @@
 /**
  * BAZA – sve custom tabele teme (wp_fc_*). Kreiraju se/ažuriraju preko WordPress dbDelta().
  *
- * OGLASI = Custom Post Type + RAVNA TABELA (hibrid):
+ * OGLASI = Custom Post Type + META POLJA (izvor) + TABELA-INDEKS za brzu pretragu:
  *   wp_posts (CPT fc_load | fc_truck | fc_warehouse | fc_service)
  *       naslov, URL (/utovar/beograd-rs-munchen-de-kx7qa2/), opis (post_content), autor, status
  *       (publish = aktivan, trash = obrisan), datum objave – WordPress admin lista, Yoast, sitemap
  *   wp_fc_listing_{loads|trucks|warehouses|services} (ključ post_id)
- *       SVA polja oglasa kao prave kolone sa indeksima – brza pretraga po državi, gradu, datumu,
- *       težini, dužini… (bez sporih wp_postmeta spojeva). Čita/piše samo berza/inc/skladistenje.php.
+ *       INDEKS: kopija meta polja kao prave kolone – brza pretraga po državi, gradu, datumu,
+ *       težini, dužini… (bez sporih wp_postmeta spojeva). Puni ga fc_listing_index_sync() iz meta polja (berza/inc/skladistenje.php).
  *   wp_fc_listing_stops, wp_fc_listing_requirements – više vrednosti po utovaru (dodatna mesta, tipovi vozila).
  *
  *   Stare tabele iz v1.0 (wp_fc_loads, wp_fc_trucks, wp_fc_warehouses, wp_fc_load_stops, wp_fc_load_requirements)
  *   se više ne koriste; v1.1 je oglase čuvala u wp_postmeta – prenos: Berza → Uvoz → "Oglasi iz postmeta".
  *
- * OSTALE TABELE:
- *   companies          firme (i vozači-preduzetnici); pretplata, pravila po firmi (promo, preuzimanje)
- *   members            WP korisnik ↔ firma + dodatni podaci o korisniku (telefon, pozicija, aktivacija)
- *   vehicles           vozni park
- *   applications       prijave na oglase i ekskluzivna preuzimanja
- *   lookups            šifarnici: tip vozila, nadgradnja, tip skladišta, tip usluge
+ * OSTALE TABELE (dnevnici i pomoćni podaci – nisu "sadržaj", zato nisu CPT):
  *   postal_codes       poštanski brojevi (≈640.000 iz stare baze)
  *   payments           istorija uplata / produženja pretplate
  *   email_log          poslati podsetnici (da se ne šalju duplo)
  *   history            istorija naloga (inc/istorija.php)
+ *   listing_views      ko je pregledao koji oglas (imenik/inc/pregledi.php)
+ *
+ * SVE OSTALO JE STANDARDNI WORDPRESS (v2.0): firme, prijave, poslovi, vozila, baza znanja = CPT + post meta
+ * (folder cpt/), korisnici firme i praćenje = user meta (inc/korisnik-meta.php), šifarnici = taksonomije.
+ * Stare tabele companies, members, vehicles, applications, jobs, follows, wa_subscriptions, lookups ostaju u
+ * postojećoj bazi samo kao rezerva posle migracije (inc/migracija-cpt.php); nova instalacija ih ne pravi.
  *
  * Kolona legacy_id: ID iz stare baze (dp_*) – migracija (inc/uvoz.php) je ponovljiva bez duplikata.
  * Kolona import_tag: oznaka uvoza test podataka – briše se jednim klikom.
@@ -217,111 +218,9 @@ function fc_db_install() {
 	) $c;";
 
 	/*
-	 * Firme, korisnici, vozni park.
-	 */
-	$sql[] = 'CREATE TABLE ' . fc_table( 'companies' ) . " (
-		id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-		owner_user_id bigint(20) unsigned NOT NULL DEFAULT 0,
-		type varchar(20) NOT NULL DEFAULT 'shipper',
-		name varchar(190) NOT NULL DEFAULT '',
-		tax_id varchar(30) NOT NULL DEFAULT '',
-		reg_number varchar(30) NOT NULL DEFAULT '',
-		address varchar(190) NOT NULL DEFAULT '',
-		city varchar(100) NOT NULL DEFAULT '',
-		zip varchar(20) NOT NULL DEFAULT '',
-		country char(2) NOT NULL DEFAULT 'RS',
-		phone varchar(50) NOT NULL DEFAULT '',
-		email varchar(190) NOT NULL DEFAULT '',
-		website varchar(190) NOT NULL DEFAULT '',
-		description text NULL,
-		verified tinyint(1) NOT NULL DEFAULT 0,
-		blocked tinyint(1) NOT NULL DEFAULT 0,
-		subscription_until date NULL DEFAULT NULL,
-		promo_hours smallint(5) NOT NULL DEFAULT -1,
-		promo_auto tinyint(1) NOT NULL DEFAULT -1,
-		can_claim tinyint(1) NOT NULL DEFAULT -1,
-		import_approved tinyint(1) NOT NULL DEFAULT 0,
-		external_id varchar(64) NOT NULL DEFAULT '',
-		auto_renew tinyint(1) NOT NULL DEFAULT 0,
-		auto_renew_changed datetime NULL DEFAULT NULL,
-		legacy_id bigint(20) unsigned NOT NULL DEFAULT 0,
-		import_tag varchar(30) NOT NULL DEFAULT '',
-		created_at datetime NOT NULL,
-		updated_at datetime NULL DEFAULT NULL,
-		PRIMARY KEY  (id),
-		KEY owner_user_id (owner_user_id),
-		KEY tax_id (tax_id),
-		KEY type (type),
-		KEY subscription_until (subscription_until),
-		KEY legacy_id (legacy_id),
-		KEY external_id (external_id)
-	) $c;";
-
-	$sql[] = 'CREATE TABLE ' . fc_table( 'members' ) . " (
-		user_id bigint(20) unsigned NOT NULL,
-		company_id bigint(20) unsigned NOT NULL,
-		member_role varchar(20) NOT NULL DEFAULT 'employee',
-		phone varchar(50) NOT NULL DEFAULT '',
-		position varchar(100) NOT NULL DEFAULT '',
-		activation_key varchar(64) NOT NULL DEFAULT '',
-		created_at datetime NOT NULL,
-		PRIMARY KEY  (user_id),
-		KEY company_id (company_id)
-	) $c;";
-
-	$sql[] = 'CREATE TABLE ' . fc_table( 'vehicles' ) . " (
-		id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-		company_id bigint(20) unsigned NOT NULL,
-		plate varchar(30) NOT NULL DEFAULT '',
-		vehicle_type_id int(10) unsigned NOT NULL DEFAULT 0,
-		trailer_type_id int(10) unsigned NOT NULL DEFAULT 0,
-		capacity_t decimal(6,2) NOT NULL DEFAULT 0,
-		length_m decimal(5,2) NOT NULL DEFAULT 0,
-		height_m decimal(4,2) NOT NULL DEFAULT 0,
-		volume_m3 decimal(6,2) NOT NULL DEFAULT 0,
-		pallets smallint(5) unsigned NOT NULL DEFAULT 0,
-		adr tinyint(1) NOT NULL DEFAULT 0,
-		notes varchar(255) NOT NULL DEFAULT '',
-		active tinyint(1) NOT NULL DEFAULT 1,
-		created_at datetime NOT NULL,
-		PRIMARY KEY  (id),
-		KEY company_id (company_id)
-	) $c;";
-
-	$sql[] = 'CREATE TABLE ' . fc_table( 'applications' ) . " (
-		id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-		post_id bigint(20) unsigned NOT NULL,
-		kind varchar(20) NOT NULL DEFAULT '',
-		owner_company_id bigint(20) unsigned NOT NULL DEFAULT 0,
-		company_id bigint(20) unsigned NOT NULL,
-		user_id bigint(20) unsigned NOT NULL DEFAULT 0,
-		type varchar(10) NOT NULL DEFAULT 'apply',
-		message text NULL,
-		price decimal(10,2) NOT NULL DEFAULT 0,
-		currency char(3) NOT NULL DEFAULT 'EUR',
-		status varchar(20) NOT NULL DEFAULT 'pending',
-		created_at datetime NOT NULL,
-		updated_at datetime NULL DEFAULT NULL,
-		PRIMARY KEY  (id),
-		UNIQUE KEY post_company (post_id,company_id),
-		KEY owner_status (owner_company_id,status),
-		KEY company_id (company_id)
-	) $c;";
-
-	/*
 	 * Šifarnici, PTT, uplate, mejlovi, istorija.
 	 */
-	$sql[] = 'CREATE TABLE ' . fc_table( 'lookups' ) . " (
-		id int(10) unsigned NOT NULL AUTO_INCREMENT,
-		group_key varchar(30) NOT NULL,
-		name varchar(100) NOT NULL DEFAULT '',
-		name_en varchar(100) NOT NULL DEFAULT '',
-		sort smallint(5) NOT NULL DEFAULT 0,
-		active tinyint(1) NOT NULL DEFAULT 1,
-		legacy_id int(10) unsigned NOT NULL DEFAULT 0,
-		PRIMARY KEY  (id),
-		KEY group_key (group_key,active,sort)
-	) $c;";
+	
 
 	$sql[] = 'CREATE TABLE ' . fc_table( 'postal_codes' ) . " (
 		id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -374,16 +273,6 @@ function fc_db_install() {
 		KEY company_created (company_id,created_at)
 	) $c;";
 
-	// Praćenje firmi/prevoznika: korisnik prati firmu i dobija obaveštenje kad objavi oglas (imenik/).
-	$sql[] = 'CREATE TABLE ' . fc_table( 'follows' ) . " (
-		user_id bigint(20) unsigned NOT NULL,
-		company_id bigint(20) unsigned NOT NULL,
-		follower_company_id bigint(20) unsigned NOT NULL DEFAULT 0,
-		created_at datetime NOT NULL,
-		PRIMARY KEY  (user_id,company_id),
-		KEY company_id (company_id)
-	) $c;";
-
 	// Ko je pregledao koji oglas (jedan red po oglasu i firmi, poslednje vreme) – "Pregledani oglasi" i profil.
 	$sql[] = 'CREATE TABLE ' . fc_table( 'listing_views' ) . " (
 		post_id bigint(20) unsigned NOT NULL,
@@ -394,25 +283,6 @@ function fc_db_install() {
 		viewed_at datetime NOT NULL,
 		PRIMARY KEY  (post_id,company_id),
 		KEY company_viewed (company_id,viewed_at)
-	) $c;";
-
-	// WhatsApp obaveštenja o novim utovarima (plaćeni paketi) – whatsapp/.
-	$sql[] = 'CREATE TABLE ' . fc_table( 'wa_subscriptions' ) . " (
-		id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-		company_id bigint(20) unsigned NOT NULL,
-		user_id bigint(20) unsigned NOT NULL DEFAULT 0,
-		package varchar(20) NOT NULL DEFAULT 'daily',
-		phone varchar(30) NOT NULL DEFAULT '',
-		filters text NULL,
-		active tinyint(1) NOT NULL DEFAULT 1,
-		paid_until date NULL DEFAULT NULL,
-		last_sent_at datetime NULL DEFAULT NULL,
-		last_post_id bigint(20) unsigned NOT NULL DEFAULT 0,
-		created_at datetime NOT NULL,
-		updated_at datetime NULL DEFAULT NULL,
-		PRIMARY KEY  (id),
-		UNIQUE KEY company_id (company_id),
-		KEY package_until (package,paid_until)
 	) $c;";
 
 	foreach ( apply_filters( 'fc_db_schema', $sql ) as $query ) {

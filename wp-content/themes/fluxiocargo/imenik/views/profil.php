@@ -136,7 +136,7 @@ fc_view(
 				?>
 				<div>
 					<h3 class="mb-3 text-lg"><?php echo esc_html( $fc_k['plural'] ); ?> <span class="text-sm font-normal text-muted-foreground">(<?php echo (int) $fc_res['total']; ?>)</span></h3>
-					<?php fc_view( 'berza/views/kartice', array( 'items' => $fc_res['items'], 'raspored' => 'lista', 'can_view' => $fc_vid, 'mine' => true ) ); ?>
+					<?php fc_view( 'berza/views/kartice', array( 'items' => $fc_res['items'], 'raspored' => 'kartice', 'kolone' => 2, 'can_view' => $fc_vid ) ); ?>
 				</div>
 			<?php endforeach; ?>
 		</section>

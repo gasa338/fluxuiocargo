@@ -54,19 +54,15 @@ function fc_handle_save_company() {
 	$back = fc_dashboard_url( 'company' );
 	fc_verify_dashboard_request( 'fc_save_company', true, $back );
 
-	$raw  = wp_unslash( $_POST );
+	// Polja iz forme (fc_meta[...]) – iste meta ključeve definiše cpt/firma.php (grupa "Podaci firme").
+	$raw  = (array) wp_unslash( $_POST['fc_meta'] ?? array() ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 	$data = array(
 		'name'        => $raw['name'] ?? '',
-		'reg_number'  => $raw['reg_number'] ?? '',
-		'address'     => $raw['address'] ?? '',
-		'city'        => $raw['city'] ?? '',
-		'zip'         => $raw['zip'] ?? '',
-		'country'     => $raw['country'] ?? 'RS',
-		'phone'       => $raw['phone'] ?? '',
-		'email'       => $raw['email'] ?? '',
-		'website'     => $raw['website'] ?? '',
 		'description' => $raw['description'] ?? '',
 	);
+	foreach ( array( 'reg_number', 'address', 'city', 'zip', 'country', 'phone', 'email', 'website' ) as $polje ) {
+		$data[ $polje ] = $raw[ '_fc_' . $polje ] ?? '';
+	}
 	if ( '' === trim( $data['name'] ) || '' === trim( $data['city'] ) ) {
 		fc_redirect( $back, 'required_fields' );
 	}

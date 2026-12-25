@@ -213,3 +213,33 @@ opcija u kontrolnoj tabli za prikaz statusa slobodan/preuzet; opširna baza znan
 ### Otvoreno
 - Mapa utovara (ekran) – podaci i GeoJSON su spremni; postojeći utovari dobijaju koordinate sa `wp fc koordinate` (treba Google ključ).
 - Poslovi: e-potpis/PDF na serveru, ocene partnera – po dogovoru.
+
+## Unos 7 – Refaktor po WordPress standardima: CPT, meta polja, taksonomije, PHP šabloni (2026-12-24) – v2.0
+
+### Zahtev
+Sve uraditi kroz WordPress funkcionalnost: CPT-ovi (firme, baza znanja…), meta polja preko standardnih funkcija
+sa jasnim spiskom, stil meta polja u jednom CSS-u (admin i sajt), nezavisni (PHP) šabloni umesto blok šablona za
+ekrane aplikacije, sve dodatne funkcije u folderima, jednostavan kod. Odluke korisnika: oglasi = CPT + meta + tabela
+samo kao indeks; firme, prijave i poslovi = CPT; PHP šabloni za aplikaciju, theme.json/sekcije za informativne strane.
+
+### Urađeno
+- **`inc/meta-polja.php`**: jedan spisak polja → `register_post_meta`, meta box (`fc_meta_box`), čuvanje (`fc_meta_sacuvaj`).
+- **Folder `cpt/`** (README): `fc_firma`, `fc_vozilo`, `fc_load`, `fc_truck`, `fc_warehouse`, `fc_service`, `fc_prijava`
+  + taksonomije šifarnika; posao `fc_posao` u modulu `poslovi/inc/cpt-posao.php`; baza znanja `fc_kb` ostaje u modulu.
+- **Firme** su CPT (profil `/firma/{naziv}/`, šablon `single-fc_firma.php`); admin = standardna WP lista sa kolonama,
+  filterom pretplate, grupnim odobravanjem JSON uvoza, meta box-ovima (podaci, ručna uplata, korisnici, uplate).
+  Stari ekran `admin/firme.php` i `admin/sifarnici.php` uklonjeni.
+- **Korisnici firme i praćenje** = user meta (`inc/korisnik-meta.php`), vidljivo na profilu korisnika u adminu.
+- **Šifarnici** = taksonomije (`fc_tip_vozila`, `fc_nadogradnja`, `fc_tip_skladista`, `fc_tip_usluge`) sa term meta.
+- **Oglasi**: polja su meta `_fc_*` (izvor), tabele `wp_fc_listing_*` su indeks koji puni `fc_listing_index_sync()`.
+- **WhatsApp pretplate** su meta polja firme.
+- **Šabloni**: `header.php`/`footer.php` (koriste iste blok delove zaglavlja/podnožja), `page-templates/aplikacija.php`
+  („Ekran aplikacije” za sve stranice aplikacije), `single-fc_{load,truck,warehouse,service,firma,kb}.php`,
+  `archive-fc_kb.php`, `taxonomy-fc_kb_*.php`; odgovarajući .html šabloni uklonjeni.
+- **CSS meta polja**: `assets/css/backend-meta.css` (admin) i `assets/css/frontend-meta.css` (sajt – `.fc-podaci`,
+  `.fc-meta-*`); forma „Firma” u Moj nalog pravi polja iz istog spiska kao admin.
+- **Migracija** (`inc/migracija-cpt.php`, jednom, `wp fc migracija-cpt`): pokrenuta lokalno – 135 firmi, 3.615 utovara,
+  48 kamiona, 12 skladišta, 14 usluga, 7 prijava, 6 poslova, 6 vozila, 40 termina šifarnika, 259 veza korisnik–firma;
+  sve reference na firme prepisane. Stare tabele ostaju kao rezerva. Rezervna kopija baze pre migracije napravljena.
+- **Dokumentacija**: [META-POLJA.md](META-POLJA.md) (ceo spisak polja, generisan iz koda), `cpt/README.md`, README modula.
+- Test integracije: 26/26 provera prolazi; sve stranice i admin ekrani vraćaju 200 bez novih PHP grešaka.

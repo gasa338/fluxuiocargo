@@ -30,4 +30,4 @@ Na produkciji podesiti pravi cron servera (kao za podsetnike pretplate).
 
 Meta naplaćuje šablonske poruke po poruci – cene paketa treba da pokriju trošak.
 
-Tabela `fc_wa_subscriptions` (jedan red po firmi), opcije `fc_whatsapp`, `fc_wa_paketi`, `fc_wa_dnevnik`.
+Pretplata je u meta poljima firme (`_fc_wa_package`, `_fc_wa_phone`, `_fc_wa_filters`, `_fc_wa_active`, `_fc_wa_paid_until`, `_fc_wa_last_sent`, `_fc_wa_last_post`), opcije `fc_whatsapp`, `fc_wa_paketi`, `fc_wa_dnevnik`.

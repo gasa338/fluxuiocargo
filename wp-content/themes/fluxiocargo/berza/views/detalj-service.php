@@ -22,10 +22,10 @@ $fc_specs = array(
 	<h2 class="mt-1 flex items-center gap-2 text-2xl"><?php echo fc_flag( $fc_row->country ); // phpcs:ignore ?> <?php echo esc_html( (string) ( $fc_row->headline ?? '' ) ); ?></h2>
 </div>
 
-<dl class="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+<dl class="fc-podaci">
 	<?php foreach ( $fc_specs as $fc_label => $fc_value ) : ?>
 		<?php if ( '' === (string) $fc_value ) { continue; } ?>
-		<div><dt class="text-xs text-slate-500"><?php echo esc_html( $fc_label ); ?></dt><dd class="font-semibold"><?php echo esc_html( $fc_value ); ?></dd></div>
+		<div><dt><?php echo esc_html( $fc_label ); ?></dt><dd><?php echo esc_html( $fc_value ); ?></dd></div>
 	<?php endforeach; ?>
 </dl>
 

@@ -81,14 +81,12 @@ function fc_handle_auto_renew() {
  * @param int  $user_id    Ko je promenio.
  */
 function fc_set_auto_renew( $company_id, $on, $user_id = 0 ) {
-	global $wpdb;
-	$wpdb->update(
-		fc_table( 'companies' ),
+	fc_update_company(
+		$company_id,
 		array(
 			'auto_renew'         => $on ? 1 : 0,
 			'auto_renew_changed' => current_time( 'mysql' ),
-		),
-		array( 'id' => (int) $company_id )
+		)
 	);
 	$company = fc_get_company( $company_id );
 	$user    = get_userdata( $user_id );
@@ -130,7 +128,17 @@ function fc_run_auto_renewals() {
 	$today = wp_date( 'Y-m-d' );
 	$to    = wp_date( 'Y-m-d', strtotime( '+' . fc_auto_renew_days() . ' days' ) );
 
-	$companies = $wpdb->get_results( 'SELECT * FROM ' . fc_table( 'companies' ) . ' WHERE auto_renew = 1 AND blocked = 0' ); // phpcs:ignore WordPress.DB.PreparedSQL
+	$companies = array_filter(
+		array_map(
+			'fc_get_company',
+			fc_company_ids(
+				array(
+					array( 'key' => '_fc_auto_renew', 'value' => 1 ),
+					array( 'key' => '_fc_blocked', 'value' => 1, 'compare' => '!=' ),
+				)
+			)
+		)
+	);
 	$done      = 0;
 	foreach ( $companies as $company ) {
 		$until = fc_subscription_until( $company );

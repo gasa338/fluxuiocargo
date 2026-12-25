@@ -79,9 +79,9 @@ $fc_polja = function ( $fields, $name, $values ) {
  * Prikaz popunjenog dokumenta.
  */
 $fc_prikaz = function ( $fields, $values ) {
-	echo '<dl class="grid gap-x-6 gap-y-3 sm:grid-cols-2">';
+	echo '<dl class="fc-podaci">';
 	foreach ( $fields as $key => $f ) {
-		echo '<div class="' . ( 2 === (int) $f[3] ? 'sm:col-span-2' : '' ) . '"><dt class="text-xs text-slate-500">' . esc_html( $f[0] ) . '</dt><dd class="whitespace-pre-line font-medium text-secondary">' . esc_html( fc_job_field_display( $f, (string) ( $values[ $key ] ?? '' ) ) ) . '</dd></div>';
+		echo '<div class="' . ( 2 === (int) $f[3] ? 'fc-podaci-siroko' : '' ) . '"><dt>' . esc_html( $f[0] ) . '</dt><dd>' . esc_html( fc_job_field_display( $f, (string) ( $values[ $key ] ?? '' ) ) ) . '</dd></div>';
 	}
 	echo '</dl>';
 };

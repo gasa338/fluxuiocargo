@@ -2,8 +2,8 @@
 /**
  * PAKETI WhatsApp obaveštenja, pretplate firmi i slanje.
  *
- * Tabela fc_wa_subscriptions (jedan red po firmi): package (instant|daily|multi), phone, filters (JSON:
- * from[], to[], vehicle[]), active, paid_until, last_sent_at, last_post_id.
+ * Pretplata je u META POLJIMA FIRME (cpt/firma.php): _fc_wa_package (instant|daily|multi), _fc_wa_phone,
+ * _fc_wa_filters (JSON: from[], to[], vehicle[]), _fc_wa_active, _fc_wa_paid_until, _fc_wa_last_sent, _fc_wa_last_post.
  *
  * Tok:
  *   1. firma kupi paket → WooCommerce proizvod sa poljem "WhatsApp paket" → plaćeno → paid_until + N meseci
@@ -74,18 +74,47 @@ function fc_wa_paketi() {
 }
 
 /**
- * Pretplata firme na obaveštenja (red iz tabele) ili null.
+ * Pretplata firme na obaveštenja (iz meta polja firme) ili null ako firma nema paket.
  *
  * @param int $company_id Firma.
- * @return object|null
+ * @return object|null id, company_id, package, phone, filters, active, paid_until, last_sent_at, last_post_id
  */
 function fc_wa_pretplata( $company_id ) {
-	global $wpdb;
-	$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . fc_table( 'wa_subscriptions' ) . ' WHERE company_id = %d', $company_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-	if ( $row ) {
-		$row->filters = wp_parse_args( (array) json_decode( (string) $row->filters, true ), array( 'from' => array(), 'to' => array(), 'vehicle' => array() ) );
+	$company_id = (int) $company_id;
+	$paket      = $company_id ? (string) get_post_meta( $company_id, '_fc_wa_package', true ) : '';
+	if ( '' === $paket ) {
+		return null;
 	}
-	return $row;
+	return (object) array(
+		'id'           => $company_id,
+		'company_id'   => $company_id,
+		'package'      => $paket,
+		'phone'        => (string) get_post_meta( $company_id, '_fc_wa_phone', true ),
+		'filters'      => wp_parse_args( (array) json_decode( (string) get_post_meta( $company_id, '_fc_wa_filters', true ), true ), array( 'from' => array(), 'to' => array(), 'vehicle' => array() ) ),
+		'active'       => (int) get_post_meta( $company_id, '_fc_wa_active', true ),
+		'paid_until'   => (string) get_post_meta( $company_id, '_fc_wa_paid_until', true ),
+		'last_sent_at' => (string) get_post_meta( $company_id, '_fc_wa_last_sent', true ),
+		'last_post_id' => (int) get_post_meta( $company_id, '_fc_wa_last_post', true ),
+	);
+}
+
+/**
+ * Aktivne plaćene pretplate za pakete.
+ *
+ * @param string[] $paketi        Paketi (instant, daily, multi).
+ * @param int      $osim_firme    Firma koja se preskače (npr. ona koja je objavila oglas).
+ * @return object[]
+ */
+function fc_wa_pretplate( $paketi, $osim_firme = 0 ) {
+	$ids = fc_company_ids(
+		array(
+			array( 'key' => '_fc_wa_package', 'value' => (array) $paketi, 'compare' => 'IN' ),
+			array( 'key' => '_fc_wa_active', 'value' => 1 ),
+			array( 'key' => '_fc_wa_paid_until', 'value' => wp_date( 'Y-m-d' ), 'compare' => '>=', 'type' => 'DATE' ),
+		),
+		array( 'post__not_in' => array_filter( array( (int) $osim_firme ) ) )
+	);
+	return array_values( array_filter( array_map( 'fc_wa_pretplata', $ids ) ) );
 }
 
 /**
@@ -105,28 +134,25 @@ function fc_wa_placeno( $sub ) {
  * @param array $data       Kolone.
  */
 function fc_wa_sacuvaj( $company_id, $data ) {
-	global $wpdb;
-	$t   = fc_table( 'wa_subscriptions' );
-	$sub = fc_wa_pretplata( $company_id );
+	$mapa = array(
+		'package'      => '_fc_wa_package',
+		'phone'        => '_fc_wa_phone',
+		'filters'      => '_fc_wa_filters',
+		'active'       => '_fc_wa_active',
+		'paid_until'   => '_fc_wa_paid_until',
+		'last_sent_at' => '_fc_wa_last_sent',
+		'last_post_id' => '_fc_wa_last_post',
+	);
+	if ( ! fc_wa_pretplata( $company_id ) ) {
+		$data = array_merge( array( 'package' => 'daily', 'active' => 1 ), $data );
+	}
 	if ( isset( $data['filters'] ) && is_array( $data['filters'] ) ) {
 		$data['filters'] = wp_json_encode( $data['filters'] );
 	}
-	if ( $sub ) {
-		$data['updated_at'] = current_time( 'mysql' );
-		$wpdb->update( $t, $data, array( 'company_id' => (int) $company_id ) );
-	} else {
-		$wpdb->insert(
-			$t,
-			array_merge(
-				array(
-					'company_id' => (int) $company_id,
-					'package'    => 'daily',
-					'active'     => 1,
-					'created_at' => current_time( 'mysql' ),
-				),
-				$data
-			)
-		);
+	foreach ( $data as $kljuc => $vrednost ) {
+		if ( isset( $mapa[ $kljuc ] ) ) {
+			update_post_meta( (int) $company_id, $mapa[ $kljuc ], $vrednost );
+		}
 	}
 }
 
@@ -212,10 +238,10 @@ function fc_wa_posalji_odmah( $post_id ) {
 	}
 	$p    = fc_wa_podesavanja();
 	$max  = max( 1, (int) $p['max_dnevno'] );
-	$subs = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . fc_table( 'wa_subscriptions' ) . " WHERE package = 'instant' AND active = 1 AND paid_until >= %s AND company_id <> %d", wp_date( 'Y-m-d' ), (int) $row->company_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	$subs = fc_wa_pretplate( array( 'instant' ), (int) $row->company_id );
 	$sent = 0;
 	foreach ( $subs as $sub ) {
-		$f = wp_parse_args( (array) json_decode( (string) $sub->filters, true ), array( 'from' => array(), 'to' => array(), 'vehicle' => array() ) );
+		$f = $sub->filters;
 		if ( ! fc_wa_poklapa( $row, $f ) ) {
 			continue;
 		}
@@ -228,13 +254,12 @@ function fc_wa_posalji_odmah( $post_id ) {
 		$ok    = fc_wa_posalji( $sub->phone, $p['sablon_odmah'], array( fc_route_label( $row->from_city, $row->from_country, $row->to_city, $row->to_country ), $teret, fc_listing_url( $row ) ), 'Utovar odmah: ' . $row->code );
 		if ( true === $ok ) {
 			set_transient( $kljuc, $broj + 1, DAY_IN_SECONDS );
-			$wpdb->update(
-				fc_table( 'wa_subscriptions' ),
+			fc_wa_sacuvaj(
+				$sub->company_id,
 				array(
 					'last_sent_at' => current_time( 'mysql' ),
 					'last_post_id' => (int) $row->id,
-				),
-				array( 'id' => (int) $sub->id )
+				)
 			);
 			++$sent;
 		}
@@ -271,7 +296,7 @@ function fc_wa_posalji_preglede() {
 	$paketi = fc_wa_paketi();
 	$sada   = current_time( 'mysql' );
 	$danas  = wp_date( 'Y-m-d' );
-	$subs   = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . fc_table( 'wa_subscriptions' ) . " WHERE package IN ('daily','multi') AND active = 1 AND paid_until >= %s", $danas ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	$subs   = fc_wa_pretplate( array( 'daily', 'multi' ) );
 	$sent   = 0;
 
 	foreach ( $subs as $sub ) {
@@ -288,11 +313,11 @@ function fc_wa_posalji_preglede() {
 			continue;
 		}
 		$od = $sub->last_sent_at ? $sub->last_sent_at : wp_date( 'Y-m-d H:i:s', strtotime( $termin ) - DAY_IN_SECONDS );
-		$f  = wp_parse_args( (array) json_decode( (string) $sub->filters, true ), array( 'from' => array(), 'to' => array(), 'vehicle' => array() ) );
+		$f  = $sub->filters;
 		$n  = fc_wa_broj_novih( $f, $od, (int) $sub->company_id );
 
 		// Termin se beleži i kad nema novih (da se ne proverava ponovo), poruka ide samo ako ih ima.
-		$wpdb->update( fc_table( 'wa_subscriptions' ), array( 'last_sent_at' => $sada ), array( 'id' => (int) $sub->id ) );
+		fc_wa_sacuvaj( $sub->company_id, array( 'last_sent_at' => $sada ) );
 		if ( $n < 1 ) {
 			continue;
 		}

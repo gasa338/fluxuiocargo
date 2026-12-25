@@ -14,7 +14,7 @@ ekrani `views/cenovnik.php`, `status.php`, `baner.php`, `oznaka.php`; mejlovi `v
 | Podsetnik pre isteka | 7, 3 i 1 dan | `reminder_days` |
 | Generalni promo | od–do, za sve ili samo nove firme | Berza → Promocije i pravila |
 
-Pretplata je na firmi: `fc_companies.subscription_until` = poslednji plaćeni/probni dan.
+Pretplata je na firmi: meta firme `_fc_subscription_until` = poslednji plaćeni/probni dan.
 **Efektivni kraj** (`fc_subscription_until()`) = max(subscription_until, kraj generalnog promo-a).
 
 ## Statusi (`fc_subscription_status()`)

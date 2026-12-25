@@ -56,11 +56,19 @@ function fc_company_stats_batch( $ids ) {
 		}
 	}
 
-	foreach ( $wpdb->get_results( 'SELECT company_id, COUNT(*) n, SUM(kind = \'load\') loads FROM ' . fc_table( 'applications' ) . " WHERE status = 'accepted' AND company_id IN $in GROUP BY company_id" ) as $r ) { // phpcs:ignore WordPress.DB.PreparedSQL
+	// Preuzeto / prihvaćeno kao prevoznik: prijave (CPT fc_prijava) sa statusom accepted.
+	foreach ( $wpdb->get_results(
+		"SELECT c.meta_value AS company_id, COUNT(*) n, SUM(k.meta_value = 'load') loads FROM {$wpdb->posts} p
+		INNER JOIN {$wpdb->postmeta} st ON st.post_id = p.ID AND st.meta_key = '_fc_status' AND st.meta_value = 'accepted'
+		INNER JOIN {$wpdb->postmeta} c ON c.post_id = p.ID AND c.meta_key = '_fc_company_id'
+		LEFT JOIN {$wpdb->postmeta} k ON k.post_id = p.ID AND k.meta_key = '_fc_kind'
+		WHERE p.post_type = 'fc_prijava' AND p.post_status = 'publish' AND c.meta_value IN $in GROUP BY c.meta_value" // phpcs:ignore WordPress.DB.PreparedSQL
+	) as $r ) {
 		$out[ (int) $r->company_id ]['taken']       = (int) $r->n;
 		$out[ (int) $r->company_id ]['loads_taken'] = (int) $r->loads;
 	}
-	foreach ( $wpdb->get_results( 'SELECT company_id, COUNT(*) n FROM ' . fc_table( 'follows' ) . " WHERE company_id IN $in GROUP BY company_id" ) as $r ) { // phpcs:ignore WordPress.DB.PreparedSQL
+	// Pratioci: user meta _fc_prati.
+	foreach ( $wpdb->get_results( "SELECT meta_value AS company_id, COUNT(*) n FROM {$wpdb->usermeta} WHERE meta_key = '_fc_prati' AND meta_value IN $in GROUP BY meta_value" ) as $r ) { // phpcs:ignore WordPress.DB.PreparedSQL
 		$out[ (int) $r->company_id ]['followers'] = (int) $r->n;
 	}
 	foreach ( $wpdb->get_results( 'SELECT company_id, COUNT(*) n, SUM(kind = \'load\') loads FROM ' . fc_table( 'listing_views' ) . " WHERE company_id IN $in GROUP BY company_id" ) as $r ) { // phpcs:ignore WordPress.DB.PreparedSQL

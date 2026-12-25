@@ -6,7 +6,7 @@
  * Berza (berza/) za njega zna samo preko hookova – modul se može isključiti brisanjem jednog reda u functions.php.
  *
  *   poslovi/poslovi.php         – ovaj fajl: učitavanje, tab "Poslovi", stranica, ekrani, poruke
- *   poslovi/inc/baza.php        – tabela wp_fc_jobs
+ *   poslovi/inc/cpt-posao.php   – CPT fc_posao: registracija, spisak meta polja, meta box-ovi u adminu
  *   poslovi/inc/poslovi.php     – posao: statusi, čitanje, prelazi stanja, saradnja (broj zajedničkih poslova)
  *   poslovi/inc/akcije.php      – obrada formi (admin-post): ponuda tereta, odgovor, nalog, potvrda, realizovano, otkaz
  *   poslovi/inc/integracija.php – veza sa berzom: oglas dodeljen → posao, ponovo otvoren → otkaz, oznake saradnje
@@ -26,7 +26,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-foreach ( array( 'baza', 'poslovi', 'dokumenti', 'akcije', 'integracija' ) as $fc_posao_deo ) {
+foreach ( array( 'poslovi', 'dokumenti', 'cpt-posao', 'akcije', 'integracija' ) as $fc_posao_deo ) {
 	require_once FC_DIR . '/poslovi/inc/' . $fc_posao_deo . '.php';
 }
 

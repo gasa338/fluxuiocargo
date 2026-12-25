@@ -42,10 +42,10 @@ $fc_specs = array(
 	</div>
 </div>
 
-<dl class="mt-6 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+<dl class="fc-podaci mt-6">
 	<?php foreach ( $fc_specs as $fc_label => $fc_value ) : ?>
 		<?php if ( '' === (string) $fc_value ) { continue; } ?>
-		<div><dt class="text-xs text-slate-500"><?php echo esc_html( $fc_label ); ?></dt><dd class="font-semibold"><?php echo esc_html( $fc_value ); ?></dd></div>
+		<div><dt><?php echo esc_html( $fc_label ); ?></dt><dd><?php echo esc_html( $fc_value ); ?></dd></div>
 	<?php endforeach; ?>
 </dl>
 

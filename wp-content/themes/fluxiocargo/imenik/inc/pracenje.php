@@ -2,7 +2,7 @@
 /**
  * PRAĆENJE firme ili prevoznika.
  *
- * Član klikne "Prati" na profilu firme → red u fc_follows (korisnik, firma). Kada ta firma objavi
+ * Član klikne "Prati" na profilu firme → user meta _fc_prati (jedan red po firmi, add_user_meta). Kada ta firma objavi
  * NOV oglas, svaki pratilac dobija mejl "pracenje_oglas" (i ništa ako je oglas uvezen migracijom).
  * Lista praćenih: Moj nalog → Praćenje.
  *
@@ -21,41 +21,46 @@ defined( 'ABSPATH' ) || exit;
  * @return bool
  */
 function fc_is_following( $company_id, $user_id = 0 ) {
-	global $wpdb;
 	$user_id = $user_id ? $user_id : get_current_user_id();
-	if ( ! $user_id ) {
-		return false;
-	}
-	return (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM ' . fc_table( 'follows' ) . ' WHERE user_id = %d AND company_id = %d', $user_id, $company_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	return $user_id && in_array( (int) $company_id, array_map( 'intval', (array) get_user_meta( $user_id, '_fc_prati' ) ), true );
 }
 
 /**
- * Firme koje korisnik prati.
+ * Firme koje korisnik prati (najnovije praćenje prvo).
  *
  * @param int $user_id Korisnik.
- * @return object[] Firme (+ followed_at).
+ * @return object[] Firme.
  */
 function fc_followed_companies( $user_id = 0 ) {
-	global $wpdb;
 	$user_id = $user_id ? $user_id : get_current_user_id();
-	return $wpdb->get_results(
-		$wpdb->prepare(
-			'SELECT c.*, f.created_at AS followed_at FROM ' . fc_table( 'follows' ) . ' f INNER JOIN ' . fc_table( 'companies' ) . ' c ON c.id = f.company_id WHERE f.user_id = %d ORDER BY f.created_at DESC', // phpcs:ignore WordPress.DB.PreparedSQL
-			$user_id
-		)
-	);
+	$ids     = array_reverse( array_map( 'intval', (array) get_user_meta( $user_id, '_fc_prati' ) ) );
+	return array_values( array_filter( array_map( 'fc_get_company', $ids ) ) );
 }
 
 /**
- * Pratioci firme (korisnici sa email adresom).
+ * Pratioci firme.
  *
  * @param int $company_id Firma.
  * @return WP_User[]
  */
 function fc_company_followers( $company_id ) {
+	return get_users(
+		array(
+			'meta_key'   => '_fc_prati', // phpcs:ignore WordPress.DB.SlowDBQuery
+			'meta_value' => (int) $company_id, // phpcs:ignore WordPress.DB.SlowDBQuery
+		)
+	);
+}
+
+/**
+ * Broj pratilaca firme.
+ *
+ * @param int $company_id Firma.
+ * @return int
+ */
+function fc_company_followers_count( $company_id ) {
 	global $wpdb;
-	$ids = $wpdb->get_col( $wpdb->prepare( 'SELECT user_id FROM ' . fc_table( 'follows' ) . ' WHERE company_id = %d', $company_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-	return $ids ? get_users( array( 'include' => array_map( 'intval', $ids ) ) ) : array();
+	return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->usermeta} WHERE meta_key = '_fc_prati' AND meta_value = %d", $company_id ) );
 }
 
 add_action( 'admin_post_fc_follow', 'fc_handle_follow' );
@@ -64,7 +69,6 @@ add_action( 'admin_post_fc_follow', 'fc_handle_follow' );
  * Prati / prestani da pratiš.
  */
 function fc_handle_follow() {
-	global $wpdb;
 	$company_id = absint( $_POST['company_id'] ?? 0 ); // phpcs:ignore WordPress.Security.NonceVerification
 	$back       = fc_back_url( fc_company_url( $company_id ) );
 	if ( ! is_user_logged_in() ) {
@@ -74,24 +78,12 @@ function fc_handle_follow() {
 		fc_redirect( $back, 'invalid_request' );
 	}
 	if ( ! empty( $_POST['follow'] ) ) {
-		$wpdb->replace(
-			fc_table( 'follows' ),
-			array(
-				'user_id'             => get_current_user_id(),
-				'company_id'          => $company_id,
-				'follower_company_id' => fc_get_user_company_id(),
-				'created_at'          => current_time( 'mysql' ),
-			)
-		);
+		if ( ! fc_is_following( $company_id ) ) {
+			add_user_meta( get_current_user_id(), '_fc_prati', $company_id );
+		}
 		fc_redirect( $back, 'followed' );
 	}
-	$wpdb->delete(
-		fc_table( 'follows' ),
-		array(
-			'user_id'    => get_current_user_id(),
-			'company_id' => $company_id,
-		)
-	);
+	delete_user_meta( get_current_user_id(), '_fc_prati', $company_id );
 	fc_redirect( $back, 'unfollowed' );
 }
 

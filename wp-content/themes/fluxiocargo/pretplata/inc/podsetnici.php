@@ -61,7 +61,6 @@ function fc_reminder_days() {
  * @return int Broj poslatih mejlova.
  */
 function fc_run_subscription_reminders() {
-	global $wpdb;
 
 	$grace    = fc_grace_days();
 	$remind   = fc_reminder_days();
@@ -72,20 +71,35 @@ function fc_run_subscription_reminders() {
 	$from = wp_date( 'Y-m-d', strtotime( $today . ' -' . ( $grace + 1 ) . ' days' ) );
 	$to   = wp_date( 'Y-m-d', strtotime( $today . ' +' . $max_days . ' days' ) );
 
-	$t     = fc_table( 'companies' );
-	$where = $wpdb->prepare( 'subscription_until BETWEEN %s AND %s', $from, $to );
+	// Firme kojima je datum isteka u opsegu (meta _fc_subscription_until).
+	$ids = fc_company_ids( array( array( 'key' => '_fc_subscription_until', 'value' => array( $from, $to ), 'compare' => 'BETWEEN', 'type' => 'DATE' ) ) );
 
 	// Generalni promo period: firme kojima je kraj promo-a "efektivni" kraj pretplate.
 	$promo = fc_general_promo();
 	if ( $promo['enabled'] && $promo['from'] && $promo['to'] >= $from && $promo['to'] <= $to ) {
-		$promo_where = $wpdb->prepare( '(subscription_until IS NULL OR subscription_until < %s)', $promo['to'] );
+		$promo_args = array();
 		if ( 'new' === $promo['scope'] ) {
-			$promo_where .= $wpdb->prepare( ' AND created_at BETWEEN %s AND %s', $promo['from'] . ' 00:00:00', $promo['to'] . ' 23:59:59' );
+			$promo_args['date_query'] = array( array( 'after' => $promo['from'] . ' 00:00:00', 'before' => $promo['to'] . ' 23:59:59', 'inclusive' => true ) );
 		}
-		$where = "($where OR ($promo_where))";
+		$promo_ids = fc_company_ids(
+			array(
+				'relation' => 'OR',
+				array( 'key' => '_fc_subscription_until', 'value' => $promo['to'], 'compare' => '<', 'type' => 'DATE' ),
+				array( 'key' => '_fc_subscription_until', 'value' => '' ),
+				array( 'key' => '_fc_subscription_until', 'compare' => 'NOT EXISTS' ),
+			),
+			$promo_args
+		);
+		$ids = array_unique( array_merge( $ids, $promo_ids ) );
 	}
 
-	$companies = $wpdb->get_results( "SELECT * FROM $t WHERE blocked = 0 AND $where" ); // phpcs:ignore WordPress.DB.PreparedSQL
+	$companies = array();
+	foreach ( $ids as $id ) {
+		$c = fc_get_company( $id );
+		if ( $c && ! $c->blocked ) {
+			$companies[] = $c;
+		}
+	}
 
 	$sent = 0;
 	foreach ( $companies as $company ) {

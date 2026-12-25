@@ -77,7 +77,7 @@ function fc_admin_listing_column( $col, $post_id ) {
 			break;
 		case 'fc_company':
 			if ( $row->company_id ) {
-				printf( '<a href="%s">%s</a>', esc_url( admin_url( 'admin.php?page=fc-companies&edit=' . $row->company_id ) ), esc_html( $row->company_name ) );
+				printf( '<a href="%s">%s</a>', esc_url( get_edit_post_link( $row->company_id ) ), esc_html( $row->company_name ) );
 			}
 			break;
 		case 'fc_views':
@@ -217,7 +217,7 @@ function fc_admin_listing_metabox( $post ) {
 	?>
 	<p>
 		<strong><?php esc_html_e( 'Šifra', 'fluxiocargo' ); ?>:</strong> <code><?php echo esc_html( $row->code ); ?></code>
-		&nbsp; <strong><?php esc_html_e( 'Firma', 'fluxiocargo' ); ?>:</strong> <?php echo $company ? '<a href="' . esc_url( admin_url( 'admin.php?page=fc-companies&edit=' . $company->id ) ) . '">' . esc_html( $company->name ) . '</a>' : '—'; ?>
+		&nbsp; <strong><?php esc_html_e( 'Firma', 'fluxiocargo' ); ?>:</strong> <?php echo $company ? '<a href="' . esc_url( get_edit_post_link( $company->id ) ) . '">' . esc_html( $company->name ) . '</a>' : '—'; ?>
 		&nbsp; <strong><?php esc_html_e( 'Pregleda', 'fluxiocargo' ); ?>:</strong> <?php echo (int) $row->views; ?>
 		&nbsp; <a class="button button-small" href="<?php echo esc_url( fc_dashboard_url( $k['tab'], array( 'action' => 'edit', 'id' => $row->id ) ) ); ?>" target="_blank"><?php esc_html_e( 'Izmeni sva polja (forma na sajtu)', 'fluxiocargo' ); ?></a>
 	</p>
@@ -256,7 +256,7 @@ function fc_admin_listing_metabox( $post ) {
 			<tbody>
 			<?php foreach ( $apps as $app ) : ?>
 				<tr>
-					<td><a href="<?php echo esc_url( admin_url( 'admin.php?page=fc-companies&edit=' . $app->company_id ) ); ?>"><?php echo esc_html( (string) $app->company_name ); ?></a></td>
+					<td><a href="<?php echo esc_url( get_edit_post_link( $app->company_id ) ); ?>"><?php echo esc_html( (string) $app->company_name ); ?></a></td>
 					<td><?php echo 'claim' === $app->type ? esc_html__( 'Preuzimanje', 'fluxiocargo' ) : esc_html__( 'Prijava', 'fluxiocargo' ); ?></td>
 					<td><?php echo (float) $app->price ? esc_html( fc_format_num( $app->price ) . ' ' . $app->currency ) : ''; ?> <?php echo esc_html( wp_trim_words( (string) $app->message, 15 ) ); ?></td>
 					<td><?php echo esc_html( $statuses[ $app->status ] ?? $app->status ); ?></td>

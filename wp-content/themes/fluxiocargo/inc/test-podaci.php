@@ -58,6 +58,25 @@ function fc_test_osvezi() {
 	$wt    = fc_listing_table( 'warehouse' );
 	$out[] = sprintf( 'Skladišta: %d osveženo', $wpdb->query( "UPDATE $wt l INNER JOIN $posts p ON p.ID = l.post_id AND p.post_status = 'publish' SET l.date_from = DATE_SUB('$danas', INTERVAL (l.post_id % 20) DAY)" ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 
+	// Datumi su menjani masovno u INDEKSU (brzo) – ista vrednost se prepisuje u meta polja (izvor podataka).
+	$kolone = array(
+		$lt => array( 'from_date', 'from_date_to', 'to_date', 'to_date_to', 'active_until' ),
+		$tt => array( 'date_from', 'date_to', 'active_until' ),
+		$wt => array( 'date_from' ),
+	);
+	foreach ( $kolone as $tabela => $lista ) {
+		foreach ( $lista as $kolona ) {
+			$wpdb->query( "UPDATE {$wpdb->postmeta} m INNER JOIN $tabela l ON l.post_id = m.post_id SET m.meta_value = COALESCE(l.$kolona, '') WHERE m.meta_key = '_fc_$kolona'" ); // phpcs:ignore WordPress.DB.PreparedSQL
+		}
+	}
+	$po_oglasu = array();
+	foreach ( $wpdb->get_results( 'SELECT * FROM ' . fc_table( 'listing_stops' ) . ' ORDER BY post_id, sort', ARRAY_A ) as $st ) { // phpcs:ignore WordPress.DB.PreparedSQL
+		$po_oglasu[ (int) $st['post_id'] ][] = array_intersect_key( $st, array_flip( array( 'stop_type', 'country', 'city', 'zip', 'date_from', 'date_to', 'address', 'lat', 'lng' ) ) );
+	}
+	foreach ( $po_oglasu as $post_id => $stops ) {
+		update_post_meta( $post_id, '_fc_stops', $stops );
+	}
+
 	// 2. Vreme objave: ravnomerno kroz 14 dana, najnoviji ostaje najnoviji.
 	$tipovi = fc_sql_in( fc_listing_post_types() );
 	$broj   = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $posts WHERE post_type IN $tipovi AND post_status = 'publish'" ); // phpcs:ignore WordPress.DB.PreparedSQL
@@ -81,12 +100,24 @@ function fc_test_osvezi() {
 	}
 	$out[] = sprintf( 'Promo: %d utovara istaknuto 24 h', count( $ids ) );
 
-	// 4. Pretplate prenetih firmi.
-	$ct = fc_table( 'companies' );
-	$wpdb->query( "UPDATE $ct SET subscription_until = DATE_ADD('$danas', INTERVAL (id % 46) + 5 DAY) WHERE legacy_id > 0 AND blocked = 0" ); // phpcs:ignore WordPress.DB.PreparedSQL
-	$wpdb->query( "UPDATE $ct SET subscription_until = DATE_ADD('$danas', INTERVAL 2 DAY) WHERE legacy_id > 0 AND blocked = 0 AND id % 9 = 0" ); // phpcs:ignore WordPress.DB.PreparedSQL
-	$wpdb->query( "UPDATE $ct SET subscription_until = DATE_SUB('$danas', INTERVAL 1 DAY) WHERE legacy_id > 0 AND blocked = 0 AND id % 13 = 0" ); // phpcs:ignore WordPress.DB.PreparedSQL
-	$out[] = sprintf( 'Pretplate prenetih firmi: %d (aktivne 5–50 dana, svaka 9. ističe za 2 dana, svaka 13. u gratis periodu)', (int) $wpdb->get_var( "SELECT COUNT(*) FROM $ct WHERE legacy_id > 0 AND blocked = 0" ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	// 4. Pretplate prenetih firmi (meta _fc_subscription_until): aktivne 5–50 dana, svaka 9. ističe za 2 dana, svaka 13. u gratis periodu.
+	$prenete = fc_company_ids(
+		array(
+			array( 'key' => '_fc_legacy_id', 'value' => 0, 'compare' => '>', 'type' => 'NUMERIC' ),
+			array( 'key' => '_fc_blocked', 'value' => 1, 'compare' => '!=' ),
+		),
+		array( 'orderby' => 'ID', 'order' => 'ASC' )
+	);
+	foreach ( $prenete as $i => $id ) {
+		$dana = ( $i % 46 ) + 5;
+		if ( 0 === $i % 13 ) {
+			$dana = -1;
+		} elseif ( 0 === $i % 9 ) {
+			$dana = 2;
+		}
+		update_post_meta( $id, '_fc_subscription_until', wp_date( 'Y-m-d', strtotime( ( $dana >= 0 ? '+' : '' ) . $dana . ' days' ) ) );
+	}
+	$out[] = sprintf( 'Pretplate prenetih firmi: %d (aktivne 5–50 dana, svaka 9. ističe za 2 dana, svaka 13. u gratis periodu)', count( $prenete ) );
 
 	// Demo firme u svojim stanjima.
 	$demo = array(
@@ -99,21 +130,17 @@ function fc_test_osvezi() {
 		'demo-vip@example.com'     => 25,
 	);
 	foreach ( $demo as $email => $dana ) {
-		$wpdb->update( $ct, array( 'subscription_until' => wp_date( 'Y-m-d', strtotime( ( $dana >= 0 ? '+' : '' ) . $dana . ' days' ) ) ), array( 'email' => $email ) );
+		foreach ( fc_company_ids( array( array( 'key' => '_fc_email', 'value' => $email ) ) ) as $id ) {
+			update_post_meta( $id, '_fc_subscription_until', wp_date( 'Y-m-d', strtotime( ( $dana >= 0 ? '+' : '' ) . $dana . ' days' ) ) );
+		}
 	}
 	$out[] = 'Demo firme: vraćena stanja pretplate (aktivna, probna, ističe za 3 dana, gratis, istekla, blokirana, VIP)';
 
-	// 5. JSON uvoz – odobrene firme za test.
-	$top = $wpdb->get_results( "SELECT c.id, c.legacy_id FROM $ct c INNER JOIN $lt l ON l.company_id = c.id WHERE c.legacy_id > 0 AND c.blocked = 0 GROUP BY c.id ORDER BY COUNT(*) DESC LIMIT 12" ); // phpcs:ignore WordPress.DB.PreparedSQL
-	foreach ( $top as $c ) {
-		$wpdb->update(
-			$ct,
-			array(
-				'import_approved' => 1,
-				'external_id'     => 'TB-' . (int) $c->legacy_id,
-			),
-			array( 'id' => (int) $c->id )
-		);
+	// 5. JSON uvoz – 12 prenetih firmi sa najviše utovara dobija "odobren uvoz".
+	$top = $wpdb->get_col( "SELECT l.company_id FROM $lt l INNER JOIN $posts p ON p.ID = l.company_id AND p.post_type = 'fc_firma' WHERE l.company_id > 0 GROUP BY l.company_id ORDER BY COUNT(*) DESC LIMIT 12" ); // phpcs:ignore WordPress.DB.PreparedSQL
+	foreach ( $top as $id ) {
+		update_post_meta( (int) $id, '_fc_import_approved', 1 );
+		update_post_meta( (int) $id, '_fc_external_id', 'TB-' . (int) get_post_meta( (int) $id, '_fc_legacy_id', true ) );
 	}
 	$out[] = sprintf( 'JSON uvoz: %d firmi odobreno (external_id TB-{stari ID})', count( $top ) );
 
@@ -140,12 +167,13 @@ function fc_test_osvezi() {
  */
 function fc_test_poslovi() {
 	global $wpdb;
-	$jt = fc_table( 'jobs' );
-	if ( (int) $wpdb->get_var( "SELECT COUNT(*) FROM $jt WHERE import_tag = 'demo'" ) ) { // phpcs:ignore WordPress.DB.PreparedSQL
+	if ( get_posts( array( 'post_type' => 'fc_posao', 'posts_per_page' => 1, 'fields' => 'ids', 'meta_key' => '_fc_import_tag', 'meta_value' => 'demo' ) ) ) { // phpcs:ignore WordPress.DB.SlowDBQuery
 		return 0;
 	}
-	$ct      = fc_table( 'companies' );
-	$id_po   = fn( $mejl ) => (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $ct WHERE email = %s", $mejl ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	$id_po   = function ( $mejl ) {
+		$ids = fc_company_ids( array( array( 'key' => '_fc_email', 'value' => $mejl ) ) );
+		return $ids ? (int) $ids[0] : 0;
+	};
 	$shipper = $id_po( 'demo-shipper@example.com' );
 	$carrier = $id_po( 'demo-carrier@example.com' );
 	$driver  = $id_po( 'demo-driver@example.com' );

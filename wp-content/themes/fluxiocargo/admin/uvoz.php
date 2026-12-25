@@ -302,23 +302,3 @@ add_action(
 	}
 );
 
-/**
- * Posle nadogradnje na v1.2: oglasi iz v1.1 (wp_postmeta) moraju da se prenesu u tabele da bi se videli na berzi.
- */
-add_action(
-	'admin_notices',
-	function () {
-		if ( ! current_user_can( 'manage_options' ) || 'fc-uvoz' === sanitize_key( $_GET['page'] ?? '' ) ) { // phpcs:ignore WordPress.Security.NonceVerification
-			return;
-		}
-		$broj = get_transient( 'fc_neprenet_postmeta' );
-		if ( false === $broj ) {
-			$broj = fc_uvoz_neprenet_postmeta();
-			set_transient( 'fc_neprenet_postmeta', $broj, 10 * MINUTE_IN_SECONDS );
-		}
-		if ( $broj > 0 ) {
-			/* translators: 1: broj oglasa 2: link */
-			printf( '<div class="notice notice-warning"><p>%s</p></div>', wp_kses_post( sprintf( __( '<strong>Berza:</strong> %1$d oglasa iz prethodne verzije još nije preneto u nove tabele i ne vide se na sajtu. <a href="%2$s">Berza → Uvoz → Oglasi iz postmeta</a>.', 'fluxiocargo' ), (int) $broj, esc_url( admin_url( 'admin.php?page=fc-uvoz' ) ) ) ) );
-		}
-	}
-);

@@ -4,7 +4,7 @@
  *
  * Pri aktivaciji teme (fc_activate_theme):
  *   1. custom tabele wp_fc_*                 fc_db_install()          (inc/baza.php)
- *   2. šifarnici                             fc_seed_lookups()        (inc/sifarnici.php)
+ *   2. šifarnici (taksonomije)               fc_seed_lookups()        (cpt/taksonomije.php)
  *   3. uloga "Član berze" (fc_member)
  *   4. stranice aplikacije [shortcode]       fc_create_system_pages()
  *   5. informativne stranice + meniji        fc_napravi_info_stranice() (inc/info-stranice.php)
@@ -153,7 +153,7 @@ function fc_create_system_pages() {
 		);
 
 		if ( $id && ! is_wp_error( $id ) ) {
-			update_post_meta( $id, '_wp_page_template', 'page-no-title' );
+			update_post_meta( $id, '_wp_page_template', 'page-templates/aplikacija.php' );
 			$pages[ $key ] = $id;
 		}
 	}
@@ -162,8 +162,8 @@ function fc_create_system_pages() {
 }
 
 /**
- * Stranice iz starijih verzija (PHP page-templates/tpl-*.php, bez shortcode-a) prebacuje na ekrane:
- * sadržaj dobija [shortcode] na početku (postojeći tekst ostaje ispod), šablon postaje "page-no-title".
+ * Stranice aplikacije: sadržaj dobija [shortcode] ekrana (ako ga nema), šablon postaje
+ * "Ekran aplikacije" (page-templates/aplikacija.php – klasičan PHP šablon).
  */
 function fc_osvezi_sistemske_stranice() {
 	foreach ( fc_system_pages() as $key => $page ) {
@@ -181,9 +181,10 @@ function fc_osvezi_sistemske_stranice() {
 				)
 			);
 		}
+		// Ekrani aplikacije koriste klasičan PHP šablon page-templates/aplikacija.php (v2.0).
 		$template = (string) get_post_meta( $id, '_wp_page_template', true );
-		if ( '' === $template || 'default' === $template || 0 === strpos( $template, 'page-templates/' ) ) {
-			update_post_meta( $id, '_wp_page_template', 'page-no-title' );
+		if ( in_array( $template, array( '', 'default', 'page-no-title' ), true ) || ( 0 === strpos( $template, 'page-templates/' ) && 'page-templates/aplikacija.php' !== $template ) ) {
+			update_post_meta( $id, '_wp_page_template', 'page-templates/aplikacija.php' );
 		}
 	}
 }

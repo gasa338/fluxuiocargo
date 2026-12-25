@@ -39,7 +39,7 @@ function fc_wa_admin() {
 		echo '<div class="notice notice-error is-dismissible"><p>' . esc_html__( 'Probna poruka nije poslata:', 'fluxiocargo' ) . ' ' . esc_html( $msg ) . '</p></div>';
 	}
 
-	$aktivnih = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . fc_table( 'wa_subscriptions' ) . ' WHERE active = 1 AND paid_until >= %s', wp_date( 'Y-m-d' ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	$aktivnih = count( fc_wa_pretplate( array_keys( fc_wa_paketi() ) ) );
 	echo '<p>' . esc_html__( 'Firme plaćaju paket i dobijaju nove utovare za svoju rutu na WhatsApp – odmah, jednom ili više puta dnevno.', 'fluxiocargo' ) . '</p>';
 	echo '<p>' . esc_html__( 'Status:', 'fluxiocargo' ) . ' ' . ( fc_wa_aktivan() ? '<strong style="color:#15803D">● ' . esc_html__( 'uključeno i podešeno', 'fluxiocargo' ) . '</strong>' : '<strong style="color:#DC2626">○ ' . esc_html__( 'isključeno ili nije podešeno', 'fluxiocargo' ) . '</strong>' ) . ' · ' . esc_html__( 'Plaćenih aktivnih pretplata:', 'fluxiocargo' ) . ' <strong>' . (int) $aktivnih . '</strong></p>';
 
@@ -86,15 +86,17 @@ function fc_wa_admin() {
 	wp_nonce_field( 'fc_wa_probna' );
 	echo '<input type="hidden" name="action" value="fc_wa_probna"><input class="regular-text" name="broj" placeholder="064 123 4567" required> <button class="button">' . esc_html__( 'Pošalji probnu (šablon „odmah”)', 'fluxiocargo' ) . '</button></form>';
 
-	$subs = $wpdb->get_results( 'SELECT s.*, c.name FROM ' . fc_table( 'wa_subscriptions' ) . ' s LEFT JOIN ' . fc_table( 'companies' ) . ' c ON c.id = s.company_id ORDER BY s.paid_until DESC LIMIT 200' ); // phpcs:ignore WordPress.DB.PreparedSQL
+	// Sve firme koje imaju paket (i istekle), poslednje plaćene prve.
+	$subs = array_filter( array_map( 'fc_wa_pretplata', fc_company_ids( array( array( 'key' => '_fc_wa_package', 'value' => '', 'compare' => '!=' ) ), array( 'posts_per_page' => 200 ) ) ) );
+	usort( $subs, fn( $a, $b ) => strcmp( (string) $b->paid_until, (string) $a->paid_until ) );
 	echo '<h2 style="margin-top:28px">' . esc_html__( 'Pretplate firmi', 'fluxiocargo' ) . '</h2>';
 	if ( ! $subs ) {
 		echo '<p><em>' . esc_html__( 'Još nema pretplata.', 'fluxiocargo' ) . '</em></p>';
 	} else {
 		echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Firma', 'fluxiocargo' ) . '</th><th>' . esc_html__( 'Paket', 'fluxiocargo' ) . '</th><th>' . esc_html__( 'Plaćeno do', 'fluxiocargo' ) . '</th><th>' . esc_html__( 'Ruta', 'fluxiocargo' ) . '</th><th>' . esc_html__( 'Uključeno', 'fluxiocargo' ) . '</th><th>' . esc_html__( 'Poslednje slanje', 'fluxiocargo' ) . '</th></tr></thead><tbody>';
 		foreach ( $subs as $s ) {
-			$f = wp_parse_args( (array) json_decode( (string) $s->filters, true ), array( 'from' => array(), 'to' => array(), 'vehicle' => array() ) );
-			echo '<tr><td><a href="' . esc_url( admin_url( 'admin.php?page=fc-companies&edit=' . $s->company_id ) ) . '">' . esc_html( (string) $s->name ) . '</a></td><td>' . esc_html( $paketi[ $s->package ]['naziv'] ?? $s->package ) . '</td><td>' . esc_html( fc_date( $s->paid_until ) ) . '</td><td>' . esc_html( fc_wa_ruta_tekst( $f ) ) . '</td><td>' . ( $s->active ? '✓' : '—' ) . '</td><td>' . esc_html( fc_date( $s->last_sent_at, 'd.m.Y H:i' ) ) . '</td></tr>';
+			$f = $s->filters;
+			echo '<tr><td><a href="' . esc_url( (string) get_edit_post_link( $s->company_id ) ) . '">' . esc_html( get_the_title( $s->company_id ) ) . '</a></td><td>' . esc_html( $paketi[ $s->package ]['naziv'] ?? $s->package ) . '</td><td>' . esc_html( fc_date( $s->paid_until ) ) . '</td><td>' . esc_html( fc_wa_ruta_tekst( $f ) ) . '</td><td>' . ( $s->active ? '✓' : '—' ) . '</td><td>' . esc_html( fc_date( $s->last_sent_at, 'd.m.Y H:i' ) ) . '</td></tr>';
 		}
 		echo '</tbody></table>';
 	}

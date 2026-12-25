@@ -6,7 +6,7 @@ Folder `berza/`. Učitava se iz `functions.php` (`require_once FC_DIR . '/berza/
 |---|---|
 | `berza.php` | učitavanje, ekrani `[fc_utovari]`, `[fc_kamioni]`, `[fc_skladista]`, `[fc_usluge]`, `[fc_oglas]` |
 | `inc/zajednicko.php` | **vrste oglasa** (`fc_listing_kinds()`), čitanje, meko brisanje, pregledi, kontakt, URL, oznake |
-| **`inc/skladistenje.php`** | **CPT + ravna tabela**: registracija CPT-a, upis, čitanje (keš), pretraga, `fc_mq_*`, atomski brojači |
+| **`inc/skladistenje.php`** | **CPT + meta polja + indeks**: upis (meta, taksonomije), indeks za pretragu (`fc_listing_index_sync`), čitanje, pretraga, `fc_mq_*`, atomski brojači. CPT-ovi i spisak polja: `cpt/` |
 | `inc/utovari.php` | utovari: validacija, dodatna mesta, zahtevi (vozila/nadgradnje), filteri, pretraga |
 | `inc/kamioni.php` | slobodni kamioni (popuna iz voznog parka), pretraga |
 | `inc/skladista.php` | skladišta, pretraga |

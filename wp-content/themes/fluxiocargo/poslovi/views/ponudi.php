@@ -64,8 +64,10 @@ if ( function_exists( 'fc_followed_companies' ) ) {
 	}
 }
 if ( mb_strlen( $fc_q ) >= 2 ) {
-	$fc_like = '%' . $wpdb->esc_like( $fc_q ) . '%';
-	foreach ( (array) $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM ' . fc_table( 'companies' ) . " WHERE blocked = 0 AND type <> 'shipper' AND (name LIKE %s OR city LIKE %s) ORDER BY name LIMIT 20", $fc_like, $fc_like ) ) as $fc_id ) { // phpcs:ignore WordPress.DB.PreparedSQL
+	// Pretraga firmi po nazivu (WP pretraga naslova) i po gradu (meta).
+	$fc_po_nazivu = fc_company_ids( array(), array( 's' => $fc_q, 'posts_per_page' => 20 ) );
+	$fc_po_gradu  = fc_company_ids( array( array( 'key' => '_fc_city', 'value' => $fc_q, 'compare' => 'LIKE' ) ), array( 'posts_per_page' => 20 ) );
+	foreach ( array_unique( array_merge( $fc_po_nazivu, $fc_po_gradu ) ) as $fc_id ) {
 		$fc_dodaj( $fc_id, __( 'pretraga', 'fluxiocargo' ) );
 	}
 }

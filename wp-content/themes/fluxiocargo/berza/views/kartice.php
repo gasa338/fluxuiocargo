@@ -15,7 +15,7 @@ if ( ! $fc_items ) {
 	return;
 }
 ?>
-<div class="<?php echo 'lista' === $fc_raspored ? 'flex flex-col gap-3' : 'grid gap-5 sm:grid-cols-2 xl:grid-cols-3'; ?>">
+<div class="<?php echo 'lista' === $fc_raspored ? 'flex flex-col gap-3' : ( 2 === (int) ( $args['kolone'] ?? 3 ) ? 'grid gap-5 sm:grid-cols-2' : 'grid gap-5 sm:grid-cols-2 xl:grid-cols-3' ); ?>">
 	<?php foreach ( $fc_items as $fc_row ) : ?>
 		<?php
 		fc_view(

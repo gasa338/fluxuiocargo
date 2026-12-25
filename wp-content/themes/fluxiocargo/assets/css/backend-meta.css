@@ -1,0 +1,51 @@
+/**
+ * Izgled META POLJA u administraciji (meta box-ovi CPT-ova teme i profil korisnika).
+ * Klase pravi inc/meta-polja.php (fc_meta_box / fc_meta_polje_html). Boje prate brend (theme.json).
+ */
+:root {
+	--fc-meta-plava: #4262ff;
+	--fc-meta-tamna: #050038;
+	--fc-meta-siva: #5b5d7a;
+	--fc-meta-okvir: #e6e8f2;
+	--fc-meta-pozadina: #fafafa;
+}
+
+.fc-meta { margin: 0 -2px; }
+.fc-meta-grupa {
+	margin: 18px 0 8px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--fc-meta-okvir);
+	color: var(--fc-meta-tamna);
+	font-size: 13px;
+	text-transform: uppercase;
+	letter-spacing: .04em;
+}
+.fc-meta-grupa:first-child { margin-top: 4px; }
+.fc-meta-red {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	gap: 12px 16px;
+}
+#side-sortables .fc-meta-red { grid-template-columns: 1fr; }
+.fc-meta-polje-siroko { grid-column: 1 / -1; }
+.fc-meta-oznaka {
+	display: block;
+	margin-bottom: 4px;
+	color: var(--fc-meta-tamna);
+	font-weight: 600;
+}
+.fc-meta-unos { width: 100%; max-width: 100%; }
+.fc-meta-unos:focus { border-color: var(--fc-meta-plava); box-shadow: 0 0 0 1px var(--fc-meta-plava); }
+.fc-meta-cekiraj { display: flex; align-items: center; gap: 6px; padding-top: 22px; font-weight: 600; }
+.fc-meta-opis { margin: 4px 0 0; color: var(--fc-meta-siva); font-size: 12px; }
+
+/* Tabela (npr. dodatna mesta utovara, članovi firme) */
+.fc-meta-tabela { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.fc-meta-tabela th, .fc-meta-tabela td { padding: 6px 8px; border-bottom: 1px solid var(--fc-meta-okvir); text-align: left; }
+.fc-meta-tabela th { background: var(--fc-meta-pozadina); color: var(--fc-meta-siva); font-weight: 600; }
+
+/* Oznake u kolonama liste */
+.fc-meta-oznaka-status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #eceffe; color: var(--fc-meta-plava); }
+.fc-meta-oznaka-status.is-ok { background: #dcfce7; color: #15803d; }
+.fc-meta-oznaka-status.is-upozorenje { background: #fff6d6; color: #8a6d00; }
+.fc-meta-oznaka-status.is-greska { background: #fee2e2; color: #b91c1c; }

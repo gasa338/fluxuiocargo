@@ -52,7 +52,6 @@ function fc_uvoz_koraci() {
 	return apply_filters(
 		'fc_uvoz_koraci',
 		array(
-			'postmeta'  => array( __( 'Oglasi iz postmeta (v1.1 → v1.2, bez stare baze)', 'fluxiocargo' ), 500 ),
 			'firme'     => array( __( 'Firme i korisnici', 'fluxiocargo' ), 150 ),
 			'utovari'   => array( __( 'Utovari', 'fluxiocargo' ), 200 ),
 			'kamioni'   => array( __( 'Slobodni kamioni', 'fluxiocargo' ), 200 ),
@@ -149,7 +148,7 @@ function fc_uvoz_korak( $korak ) {
 	if ( ! isset( $koraci[ $korak ] ) ) {
 		return new WP_Error( 'fc_uvoz', __( 'Nepoznat korak.', 'fluxiocargo' ) );
 	}
-	$src = 'postmeta' === $korak ? null : fc_uvoz_db();
+	$src = fc_uvoz_db();
 	if ( is_wp_error( $src ) ) {
 		return $src;
 	}
@@ -174,16 +173,17 @@ function fc_uvoz_korak( $korak ) {
 }
 
 /**
- * Mapa šifarnika: legacy_id (stara baza) => ID u fc_lookups.
+ * Mapa šifarnika: ID na starom sajtu => ID terma (term meta fc_legacy_id).
  *
  * @param string $group Grupa.
  * @return array
  */
 function fc_uvoz_lookup_mapa( $group ) {
 	$mapa = array();
-	foreach ( fc_all_lookups() as $row ) {
-		if ( $row->group_key === $group && $row->legacy_id ) {
-			$mapa[ (int) $row->legacy_id ] = (int) $row->id;
+	foreach ( array_keys( fc_get_lookups( $group ) ) as $term_id ) {
+		$legacy = (int) get_term_meta( $term_id, 'fc_legacy_id', true );
+		if ( $legacy ) {
+			$mapa[ $legacy ] = (int) $term_id;
 		}
 	}
 	return $mapa;
@@ -242,14 +242,10 @@ function fc_uvoz_mapa_korisnika( $stari_user_ids ) {
 	if ( ! $ids ) {
 		return $out;
 	}
-	$rows = $wpdb->get_results(
-		"SELECT um.user_id, um.meta_value AS stari, m.company_id FROM {$wpdb->usermeta} um
-		LEFT JOIN " . fc_table( 'members' ) . " m ON m.user_id = um.user_id
-		WHERE um.meta_key = 'fc_legacy_user_id' AND um.meta_value IN " . fc_sql_in( $ids, '%d' ) // phpcs:ignore WordPress.DB.PreparedSQL
-	);
+	$rows = $wpdb->get_results( "SELECT user_id, meta_value AS stari FROM {$wpdb->usermeta} WHERE meta_key = 'fc_legacy_user_id' AND meta_value IN " . fc_sql_in( $ids, '%d' ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 	foreach ( $rows as $r ) {
 		$out['users'][ (int) $r->stari ] = (int) $r->user_id;
-		$out['firme'][ (int) $r->stari ] = (int) $r->company_id;
+		$out['firme'][ (int) $r->stari ] = fc_get_user_company_id( (int) $r->user_id );
 	}
 	return $out;
 }
@@ -266,8 +262,11 @@ function fc_uvoz_vec_preneto( $kind, $ids ) {
 	if ( ! $ids ) {
 		return array();
 	}
-	$t    = 'company' === $kind ? fc_table( 'companies' ) : fc_listing_table( $kind );
-	$rows = $wpdb->get_col( "SELECT legacy_id FROM $t WHERE legacy_id IN " . fc_sql_in( $ids, '%d' ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	if ( 'company' === $kind ) {
+		$rows = $wpdb->get_col( "SELECT m.meta_value FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id AND p.post_type = 'fc_firma' WHERE m.meta_key = '_fc_legacy_id' AND m.meta_value IN " . fc_sql_in( $ids, '%d' ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	} else {
+		$rows = $wpdb->get_col( 'SELECT legacy_id FROM ' . fc_listing_table( $kind ) . ' WHERE legacy_id IN ' . fc_sql_in( $ids, '%d' ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	}
 	return array_fill_keys( array_map( 'intval', $rows ), true );
 }
 
@@ -355,9 +354,9 @@ function fc_uvoz_korak_firme( $src, $od_id, $limit ) {
 		}
 		// Ako nema korisnika uloge 2, prvi zaposleni postaje vlasnik.
 		if ( ! $owner ) {
-			$prvi = $wpdb->get_var( $wpdb->prepare( 'SELECT user_id FROM ' . fc_table( 'members' ) . ' WHERE company_id = %d ORDER BY user_id LIMIT 1', $company_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-			if ( $prvi ) {
-				$owner = (int) $prvi;
+			$clanovi = fc_get_company_members( $company_id );
+			if ( $clanovi ) {
+				$owner = (int) $clanovi[0]->user_id;
 				fc_update_member( $owner, array( 'member_role' => 'owner' ) );
 			}
 		}
@@ -646,91 +645,7 @@ function fc_uvoz_korak_skladista( $src, $od_id, $limit ) {
 	return $out;
 }
 
-/**
- * Korak POSTMETA (v1.1 → v1.2): oglasi koje je tema v1.1 čuvala u wp_postmeta (_fc_*) prepisuju se
- * u ravne tabele. Post (naslov, URL, datum, autor) ostaje isti – menja se samo gde stoje polja.
- * Ne treba stara baza. Postmeta ostaje netaknuta (može se obrisati kasnije).
- *
- * @param mixed $src   Ne koristi se.
- * @param int   $od_id Poslednji obrađeni post ID.
- * @param int   $limit Paket.
- * @return array
- */
-function fc_uvoz_korak_postmeta( $src, $od_id, $limit ) {
-	global $wpdb;
-	$types = fc_sql_in( fc_listing_post_types() );
-	$ids   = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type IN $types AND ID > %d ORDER BY ID LIMIT %d", $od_id, $limit ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-	$out   = array( 'obradjeno' => count( $ids ), 'preneto' => 0, 'upozorenja' => array(), 'poslednji_id' => $od_id, 'gotovo' => count( $ids ) < $limit );
 
-	foreach ( $ids as $id ) {
-		$id                  = (int) $id;
-		$out['poslednji_id'] = $id;
-		$kind                = fc_listing_kind_by_post_type( get_post_type( $id ) );
-		$table               = fc_listing_table( $kind );
-		if ( $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM $table WHERE post_id = %d", $id ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL
-			continue; // Već preneto.
-		}
-		$meta = get_post_meta( $id );
-		$red  = array( 'post_id' => $id );
-		foreach ( fc_listing_columns( $kind ) as $col ) {
-			if ( isset( $meta[ '_fc_' . $col ][0] ) ) {
-				$red[ $col ] = maybe_unserialize( $meta[ '_fc_' . $col ][0] );
-				if ( '' === $red[ $col ] && preg_match( '/date|until|_at$/', $col ) ) {
-					$red[ $col ] = null;
-				}
-			}
-		}
-		if ( ! $wpdb->insert( $table, $red ) ) {
-			$out['upozorenja'][] = sprintf( 'Oglas #%d: %s', $id, $wpdb->last_error );
-			continue;
-		}
-		if ( 'load' === $kind ) {
-			foreach ( fc_listing_multi_meta() as $polje => $req_kind ) {
-				foreach ( array_unique( array_map( 'intval', (array) ( $meta[ '_fc_' . $polje ] ?? array() ) ) ) as $lookup_id ) {
-					if ( $lookup_id ) {
-						$wpdb->replace( fc_table( 'listing_requirements' ), array( 'post_id' => $id, 'kind' => $req_kind, 'lookup_id' => $lookup_id ) );
-					}
-				}
-			}
-			foreach ( array_values( (array) maybe_unserialize( $meta['_fc_stops'][0] ?? '' ) ) as $i => $s ) {
-				$wpdb->insert(
-					fc_table( 'listing_stops' ),
-					array(
-						'post_id'   => $id,
-						'stop_type' => 'delivery' === ( $s['stop_type'] ?? '' ) ? 'delivery' : 'pickup',
-						'country'   => (string) ( $s['country'] ?? '' ),
-						'city'      => (string) ( $s['city'] ?? '' ),
-						'zip'       => (string) ( $s['zip'] ?? '' ),
-						'date_from' => fc_clean_date( $s['date_from'] ?? '' ),
-						'date_to'   => fc_clean_date( $s['date_to'] ?? '' ),
-						'sort'      => $i,
-					)
-				);
-			}
-		}
-		++$out['preneto'];
-	}
-	return $out;
-}
-
-/**
- * Broj oglasa (CPT) bez reda u ravnoj tabeli – za obaveštenje u adminu posle nadogradnje na v1.2.
- *
- * @return int
- */
-function fc_uvoz_neprenet_postmeta() {
-	global $wpdb;
-	$ukupno = 0;
-	foreach ( fc_listing_kinds() as $kind => $k ) {
-		$ukupno += (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(*) FROM {$wpdb->posts} p LEFT JOIN " . fc_listing_table( $kind ) . " l ON l.post_id = p.ID WHERE p.post_type = %s AND p.post_status <> 'auto-draft' AND l.post_id IS NULL", // phpcs:ignore WordPress.DB.PreparedSQL
-				$k['post_type']
-			)
-		);
-	}
-	return $ukupno;
-}
 
 /**
  * Poništava migraciju: briše sve prenete oglase (legacy_id), firme (legacy_id) i korisnike
@@ -751,10 +666,9 @@ function fc_uvoz_ponisti_migraciju() {
 			++$oglasi;
 		}
 	}
-	$firme = $wpdb->get_col( 'SELECT id FROM ' . fc_table( 'companies' ) . ' WHERE legacy_id > 0' ); // phpcs:ignore WordPress.DB.PreparedSQL
+	$firme = fc_company_ids( array( array( 'key' => '_fc_legacy_id', 'value' => 0, 'compare' => '>', 'type' => 'NUMERIC' ) ), array( 'post_status' => 'any' ) );
 	foreach ( $firme as $id ) {
-		$wpdb->delete( fc_table( 'members' ), array( 'company_id' => (int) $id ) );
-		$wpdb->delete( fc_table( 'companies' ), array( 'id' => (int) $id ) );
+		wp_delete_post( (int) $id, true );
 	}
 	$korisnici = $wpdb->get_col( "SELECT user_id FROM {$wpdb->usermeta} WHERE meta_key = 'fc_created_by_migration'" );
 	foreach ( $korisnici as $id ) {
@@ -852,7 +766,8 @@ function fc_uvoz( $tip, $redovi, $oznaka = 'test' ) {
 		} else {
 			$firma = ! empty( $red['firma_pib'] ) ? fc_find_company_by_tax_id( $red['firma_pib'] ) : null;
 			if ( ! $firma ) {
-				$firma = $wpdb->get_row( 'SELECT * FROM ' . fc_table( 'companies' ) . ' ORDER BY id LIMIT 1' ); // phpcs:ignore WordPress.DB.PreparedSQL
+				$prva  = fc_company_ids( array(), array( 'posts_per_page' => 1, 'orderby' => 'ID', 'order' => 'ASC' ) );
+				$firma = $prva ? fc_get_company( $prva[0] ) : null;
 			}
 			if ( ! $firma ) {
 				$out['greske'][] = __( 'U bazi nema nijedne firme – prvo uvezite firme.', 'fluxiocargo' );
@@ -879,7 +794,7 @@ function fc_uvoz( $tip, $redovi, $oznaka = 'test' ) {
 			continue;
 		}
 		if ( 'company' === $tip ) {
-			$wpdb->update( fc_table( 'companies' ), array( 'import_tag' => $oznaka ), array( 'id' => $id ) );
+			update_post_meta( $id, '_fc_import_tag', $oznaka );
 		} else {
 			fc_listing_update( $id, array( 'import_tag' => $oznaka ) );
 		}
@@ -889,21 +804,21 @@ function fc_uvoz( $tip, $redovi, $oznaka = 'test' ) {
 }
 
 /**
- * ID-evi šifarnika po nazivu (sr ili en, bez razlike velikih slova).
+ * ID-evi termina šifarnika po nazivima (CSV/JSON test podaci).
  *
- * @param string $grupa  Grupa.
- * @param array  $nazivi Nazivi.
- * @return array
+ * @param string       $grupa  Grupa.
+ * @param string|array $nazivi Nazivi (zarezom ili niz).
+ * @return int[]
  */
 function fc_uvoz_lookup_po_nazivu( $grupa, $nazivi ) {
-	$ids    = array();
-	$nazivi = array_map( static fn( $n ) => mb_strtolower( trim( $n ) ), $nazivi );
-	foreach ( fc_all_lookups() as $row ) {
-		if ( $row->group_key === $grupa && ( in_array( mb_strtolower( $row->name ), $nazivi, true ) || in_array( mb_strtolower( $row->name_en ), $nazivi, true ) ) ) {
-			$ids[] = (int) $row->id;
+	$trazeni = array_map( 'mb_strtolower', array_map( 'trim', is_array( $nazivi ) ? $nazivi : explode( ',', (string) $nazivi ) ) );
+	$out     = array();
+	foreach ( fc_get_lookups( $grupa ) as $term_id => $naziv ) {
+		if ( in_array( mb_strtolower( $naziv ), $trazeni, true ) ) {
+			$out[] = (int) $term_id;
 		}
 	}
-	return $ids;
+	return $out;
 }
 
 /**
@@ -951,7 +866,10 @@ function fc_uvoz_obrisi( $oznaka ) {
 			++$ukupno;
 		}
 	}
-	$ukupno += (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM ' . fc_table( 'companies' ) . ' WHERE import_tag = %s', $oznaka ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	foreach ( fc_company_ids( array( array( 'key' => '_fc_import_tag', 'value' => $oznaka ) ), array( 'post_status' => 'any' ) ) as $firma_id ) {
+		wp_delete_post( $firma_id, true );
+		++$ukupno;
+	}
 	return $ukupno;
 }
 
@@ -963,7 +881,10 @@ function fc_uvoz_obrisi( $oznaka ) {
 function fc_uvoz_oznake() {
 	global $wpdb;
 	$out    = array();
-	$tabele = array( fc_table( 'companies' ) );
+	foreach ( $wpdb->get_results( "SELECT meta_value AS import_tag, COUNT(*) n FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id AND p.post_type = 'fc_firma' WHERE m.meta_key = '_fc_import_tag' AND m.meta_value <> '' GROUP BY m.meta_value" ) as $r ) {
+		$out[ $r->import_tag ] = (int) $r->n;
+	}
+	$tabele = array();
 	foreach ( array_keys( fc_listing_kinds() ) as $kind ) {
 		$tabele[] = fc_listing_table( $kind );
 	}

@@ -1,31 +1,26 @@
 <?php
 /**
- * Firme i članovi firmi.
+ * FIRME I KORISNICI FIRMI – funkcije nad CPT-om fc_firma (cpt/firma.php) i user meta (inc/korisnik-meta.php).
  *
  * Model:
- *   - Svaki registrovani nalog pripada jednoj FIRMI (tabela fc_companies).
- *   - Vozač sa kamionom (preduzetnik) je takođe "firma" tipa "driver" sa jednim članom.
- *   - WP korisnik je vezan za firmu preko tabele fc_members (user_id, company_id, member_role).
- *   - member_role:
- *       owner    vlasnik firme – sve, uključujući podatke firme, uloge i automatsku obnovu pretplate
- *       manager  ADMINISTRATOR NALOGA (najviše 1 po firmi) – vodi nalog: svi oglasi firme, prijave,
- *                zaposleni, vozni park, plaćanje; NE menja podatke firme, uloge ni automatsku obnovu
- *       employee zaposleni – objavljuje i vodi svoje oglase
- *   - Pretplata (subscription_until) se vodi na nivou firme - važi za sve njene korisnike.
+ *   - Firma = post tipa fc_firma (naziv = naslov, opis = sadržaj, vlasnik = autor, polja = post meta _fc_*).
+ *   - Vozač sa kamionom (preduzetnik) je firma tipa "driver" sa jednim korisnikom.
+ *   - WP korisnik je vezan za firmu preko user meta _fc_firma_id i _fc_uloga:
+ *       owner    vlasnik – sve, uključujući podatke firme, uloge i automatsku obnovu
+ *       manager  ADMINISTRATOR NALOGA (najviše 1) – oglasi, prijave, poslovi, zaposleni; NE menja podatke firme
+ *       employee zaposleni – svoji oglasi
+ *   - Pretplata (_fc_subscription_until) je na nivou firme.
+ *
+ * fc_get_company() vraća običan objekat sa poljima kao ranije (id, name, type, tax_id, city, …) da šabloni
+ * ne moraju da znaju kako se firma čuva.
  *
  * Funkcije:
- *   fc_company_types()                     tipovi firmi
- *   fc_get_company( $id )                  objekat firme ili null
- *   fc_create_company( $data )             nova firma, vraća ID
- *   fc_update_company( $id, $data )
- *   fc_find_company_by_tax_id( $pib )
- *   fc_add_member( $user_id, $company_id, $role, $extra )
- *   fc_get_member( $user_id )              red iz fc_members
- *   fc_get_user_company_id( $user_id )     ID firme korisnika (0 ako nema)
- *   fc_current_company()                   firma ulogovanog korisnika
- *   fc_is_company_owner( $user_id )
- *   fc_get_company_members( $company_id )  lista korisnika firme
- *   fc_company_emails( $company_id )       email adrese za obaveštenja (firma + vlasnik)
+ *   fc_company_types(), fc_member_roles()
+ *   fc_get_company( $id ), fc_create_company( $data ), fc_update_company( $id, $data ), fc_find_company_by_tax_id( $pib )
+ *   fc_add_member(), fc_update_member(), fc_remove_member(), fc_get_member( $user_id )
+ *   fc_get_user_company_id(), fc_current_company(), fc_is_company_owner(), fc_is_company_manager(), fc_can_manage_account()
+ *   fc_company_manager( $company_id ), fc_get_company_members( $company_id ), fc_company_emails( $company_id )
+ *   fc_company_ids( $meta_query, $args )  ID-evi firmi po uslovima (WP_Query)
  *
  * Hookovi: fc_company_created, fc_company_updated, fc_member_added, fc_member_removed
  *
@@ -51,247 +46,7 @@ function fc_company_types() {
 }
 
 /**
- * Firma po ID-u.
- *
- * @param int $id ID firme.
- * @return object|null
- */
-function fc_get_company( $id ) {
-	global $wpdb;
-	if ( ! $id ) {
-		return null;
-	}
-	return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . fc_table( 'companies' ) . ' WHERE id = %d', $id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-}
-
-/**
- * Dozvoljena polja firme i njihovo čišćenje.
- *
- * @param array $data Ulaz.
- * @return array
- */
-function fc_clean_company_data( $data ) {
-	$map = array(
-		'owner_user_id'      => 'absint',
-		'type'               => 'sanitize_key',
-		'name'               => 'sanitize_text_field',
-		'tax_id'             => 'sanitize_text_field',
-		'reg_number'         => 'sanitize_text_field',
-		'address'            => 'sanitize_text_field',
-		'city'               => 'sanitize_text_field',
-		'zip'                => 'sanitize_text_field',
-		'country'            => 'sanitize_text_field',
-		'phone'              => 'sanitize_text_field',
-		'email'              => 'sanitize_email',
-		'website'            => 'esc_url_raw',
-		'description'        => 'sanitize_textarea_field',
-		'verified'           => 'absint',
-		'blocked'            => 'absint',
-		'subscription_until' => 'fc_clean_date',
-		'promo_hours'        => 'fc_clean_override',
-		'promo_auto'         => 'fc_clean_override',
-		'can_claim'          => 'fc_clean_override',
-		'auto_renew'         => 'absint',
-		'import_approved'    => 'absint',
-		'external_id'        => 'sanitize_text_field',
-		'legacy_id'          => 'absint',
-	);
-	$clean = array();
-	foreach ( $map as $key => $fn ) {
-		if ( array_key_exists( $key, $data ) ) {
-			$clean[ $key ] = call_user_func( $fn, $data[ $key ] );
-		}
-	}
-	if ( isset( $clean['type'] ) && ! isset( fc_company_types()[ $clean['type'] ] ) ) {
-		$clean['type'] = 'shipper';
-	}
-	if ( isset( $clean['country'] ) ) {
-		$clean['country'] = fc_is_country( $clean['country'] ) ? strtoupper( $clean['country'] ) : 'RS';
-	}
-	return $clean;
-}
-
-/**
- * Vrednost "po firmi" koja može biti -1 (= podrazumevano iz opcija) ili broj >= 0.
- *
- * @param mixed $value Ulaz.
- * @return int
- */
-function fc_clean_override( $value ) {
-	return ( '' === $value || null === $value || (int) $value < 0 ) ? -1 : (int) $value;
-}
-
-/**
- * Kreira firmu.
- *
- * @param array $data Podaci (vidi fc_clean_company_data()).
- * @return int ID firme (0 ako nije uspelo).
- */
-function fc_create_company( $data ) {
-	global $wpdb;
-	$clean               = fc_clean_company_data( $data );
-	$clean['created_at'] = current_time( 'mysql' );
-
-	if ( ! $wpdb->insert( fc_table( 'companies' ), $clean ) ) {
-		return 0;
-	}
-	$id = (int) $wpdb->insert_id;
-	do_action( 'fc_company_created', $id, $clean );
-	return $id;
-}
-
-/**
- * Menja podatke firme.
- *
- * @param int   $id   ID firme.
- * @param array $data Podaci.
- * @return bool
- */
-function fc_update_company( $id, $data ) {
-	global $wpdb;
-	$clean               = fc_clean_company_data( $data );
-	$clean['updated_at'] = current_time( 'mysql' );
-	$ok                  = false !== $wpdb->update( fc_table( 'companies' ), $clean, array( 'id' => (int) $id ) );
-	do_action( 'fc_company_updated', (int) $id, $clean );
-	return $ok;
-}
-
-/**
- * Firma po PIB-u.
- *
- * @param string $tax_id PIB.
- * @return object|null
- */
-function fc_find_company_by_tax_id( $tax_id ) {
-	global $wpdb;
-	$tax_id = trim( (string) $tax_id );
-	if ( '' === $tax_id ) {
-		return null;
-	}
-	return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . fc_table( 'companies' ) . ' WHERE tax_id = %s LIMIT 1', $tax_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-}
-
-/**
- * Povezuje WP korisnika sa firmom.
- *
- * @param int    $user_id    WP korisnik.
- * @param int    $company_id Firma.
- * @param string $role       owner|manager|employee.
- * @param array  $extra      phone, position, activation_key.
- */
-function fc_add_member( $user_id, $company_id, $role = 'employee', $extra = array() ) {
-	global $wpdb;
-	$wpdb->replace(
-		fc_table( 'members' ),
-		array(
-			'user_id'        => (int) $user_id,
-			'company_id'     => (int) $company_id,
-			'member_role'    => in_array( $role, array( 'owner', 'manager' ), true ) ? $role : 'employee',
-			'phone'          => sanitize_text_field( $extra['phone'] ?? '' ),
-			'position'       => sanitize_text_field( $extra['position'] ?? '' ),
-			'activation_key' => sanitize_text_field( $extra['activation_key'] ?? '' ),
-			'created_at'     => current_time( 'mysql' ),
-		)
-	);
-	wp_cache_delete( (int) $user_id, 'fc_members' );
-	do_action( 'fc_member_added', (int) $user_id, (int) $company_id, $role );
-}
-
-/**
- * Menja podatke člana (phone, position, activation_key).
- *
- * @param int   $user_id WP korisnik.
- * @param array $data    Polja.
- */
-function fc_update_member( $user_id, $data ) {
-	global $wpdb;
-	$allowed = array_intersect_key( $data, array_flip( array( 'phone', 'position', 'activation_key', 'member_role' ) ) );
-	$wpdb->update( fc_table( 'members' ), array_map( 'sanitize_text_field', $allowed ), array( 'user_id' => (int) $user_id ) );
-	wp_cache_delete( (int) $user_id, 'fc_members' );
-}
-
-/**
- * Uklanja člana iz firme i briše njegov WP nalog (oglasi ostaju firmi).
- *
- * @param int $user_id WP korisnik.
- */
-function fc_remove_member( $user_id ) {
-	global $wpdb;
-	$member = fc_get_member( $user_id );
-	if ( ! $member ) {
-		return;
-	}
-	$wpdb->delete( fc_table( 'members' ), array( 'user_id' => (int) $user_id ) );
-	wp_cache_delete( (int) $user_id, 'fc_members' );
-
-	require_once ABSPATH . 'wp-admin/includes/user.php';
-	// Sadržaj (WP postovi) se prebacuje na vlasnika firme.
-	$company = fc_get_company( $member->company_id );
-	wp_delete_user( (int) $user_id, $company ? (int) $company->owner_user_id : null );
-
-	do_action( 'fc_member_removed', (int) $user_id, (int) $member->company_id );
-}
-
-/**
- * Red iz fc_members za korisnika.
- *
- * @param int $user_id WP korisnik.
- * @return object|null
- */
-function fc_get_member( $user_id ) {
-	global $wpdb;
-	$user_id = (int) $user_id;
-	if ( ! $user_id ) {
-		return null;
-	}
-	$found  = false;
-	$member = wp_cache_get( $user_id, 'fc_members', false, $found );
-	if ( ! $found ) {
-		$member = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . fc_table( 'members' ) . ' WHERE user_id = %d', $user_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-		wp_cache_set( $user_id, $member, 'fc_members' );
-	}
-	return $member;
-}
-
-/**
- * ID firme korisnika.
- *
- * @param int $user_id WP korisnik (podrazumevano ulogovani).
- * @return int
- */
-function fc_get_user_company_id( $user_id = 0 ) {
-	$user_id = $user_id ? $user_id : get_current_user_id();
-	$member  = fc_get_member( $user_id );
-	return $member ? (int) $member->company_id : 0;
-}
-
-/**
- * Firma ulogovanog korisnika.
- *
- * @return object|null
- */
-function fc_current_company() {
-	static $cache = array();
-	$user_id = get_current_user_id();
-	if ( ! array_key_exists( $user_id, $cache ) ) {
-		$cache[ $user_id ] = fc_get_company( fc_get_user_company_id() );
-	}
-	return $cache[ $user_id ];
-}
-
-/**
- * Da li je korisnik vlasnik (administrator) svoje firme.
- *
- * @param int $user_id WP korisnik.
- * @return bool
- */
-function fc_is_company_owner( $user_id = 0 ) {
-	$member = fc_get_member( $user_id ? $user_id : get_current_user_id() );
-	return $member && 'owner' === $member->member_role;
-}
-
-/**
- * Uloge u firmi i nazivi.
+ * Uloge u firmi.
  *
  * @return array
  */
@@ -307,6 +62,334 @@ function fc_member_roles() {
 }
 
 /**
+ * Firma kao objekat (keš u toku zahteva).
+ *
+ * @param int $id ID firme (post ID).
+ * @return object|null
+ */
+function fc_get_company( $id ) {
+	$id = (int) $id;
+	if ( ! $id ) {
+		return null;
+	}
+	$kes = wp_cache_get( $id, 'fc_firme' );
+	if ( false !== $kes ) {
+		return $kes ? $kes : null;
+	}
+	$post = get_post( $id );
+	if ( ! $post || 'fc_firma' !== $post->post_type || 'trash' === $post->post_status ) {
+		wp_cache_set( $id, 0, 'fc_firme' );
+		return null;
+	}
+	$firma = array(
+		'id'            => (int) $post->ID,
+		'name'          => $post->post_title,
+		'description'   => $post->post_content,
+		'owner_user_id' => (int) $post->post_author,
+		'created_at'    => $post->post_date,
+		'updated_at'    => $post->post_modified,
+		'url'           => get_permalink( $post ),
+	);
+	foreach ( fc_firma_polja() as $kljuc => $polje ) {
+		$vrednost = get_post_meta( $post->ID, $kljuc, true );
+		if ( '' === $vrednost && ! metadata_exists( 'post', $post->ID, $kljuc ) ) {
+			$vrednost = $polje['default'] ?? '';
+		}
+		$firma[ substr( $kljuc, 4 ) ] = $vrednost;
+	}
+	foreach ( array( 'verified', 'blocked', 'auto_renew', 'import_approved', 'legacy_id' ) as $broj ) {
+		$firma[ $broj ] = (int) $firma[ $broj ];
+	}
+	foreach ( array( 'promo_hours', 'promo_auto', 'can_claim' ) as $broj ) {
+		$firma[ $broj ] = '' === (string) $firma[ $broj ] ? -1 : (int) $firma[ $broj ];
+	}
+	$firma['subscription_until'] = $firma['subscription_until'] ? $firma['subscription_until'] : null;
+	$firma                       = (object) $firma;
+	wp_cache_set( $id, $firma, 'fc_firme' );
+	return $firma;
+}
+
+/**
+ * Briše keš firme posle izmene.
+ *
+ * @param int $id Firma.
+ */
+function fc_company_cache_clear( $id ) {
+	wp_cache_delete( (int) $id, 'fc_firme' );
+}
+add_action( 'save_post_fc_firma', 'fc_company_cache_clear', 1 );
+add_action(
+	'updated_post_meta',
+	function ( $meta_id, $post_id ) {
+		if ( 'fc_firma' === get_post_type( $post_id ) ) {
+			fc_company_cache_clear( $post_id );
+		}
+	},
+	10,
+	2
+);
+add_action(
+	'added_post_meta',
+	function ( $meta_id, $post_id ) {
+		if ( 'fc_firma' === get_post_type( $post_id ) ) {
+			fc_company_cache_clear( $post_id );
+		}
+	},
+	10,
+	2
+);
+
+/**
+ * Vrednost "po firmi" koja može biti -1 (= podrazumevano iz opcija) ili broj >= 0.
+ *
+ * @param mixed $value Ulaz.
+ * @return int
+ */
+function fc_clean_override( $value ) {
+	return ( '' === $value || null === $value || (int) $value < 0 ) ? -1 : (int) $value;
+}
+
+/**
+ * Upisuje podatke firme: name/description/owner_user_id u post, ostalo u meta.
+ *
+ * @param int   $id   Firma.
+ * @param array $data Polja (kao u objektu firme).
+ */
+function fc_company_save_fields( $id, $data ) {
+	$polja = fc_firma_polja();
+	foreach ( $data as $kljuc => $vrednost ) {
+		$meta = '_fc_' . $kljuc;
+		if ( ! isset( $polja[ $meta ] ) ) {
+			continue;
+		}
+		if ( in_array( $kljuc, array( 'promo_hours', 'promo_auto', 'can_claim' ), true ) ) {
+			$vrednost = fc_clean_override( $vrednost );
+		} elseif ( 'country' === $kljuc ) {
+			$vrednost = fc_is_country( (string) $vrednost ) ? strtoupper( $vrednost ) : 'RS';
+		} elseif ( 'type' === $kljuc ) {
+			$vrednost = isset( fc_company_types()[ $vrednost ] ) ? $vrednost : 'shipper';
+		} elseif ( 'hidden' !== $polja[ $meta ]['type'] ) {
+			$vrednost = fc_meta_ocisti( $polja[ $meta ], $vrednost );
+		}
+		update_post_meta( $id, $meta, null === $vrednost ? '' : $vrednost );
+	}
+	fc_company_cache_clear( $id );
+}
+
+/**
+ * Kreira firmu.
+ *
+ * @param array $data name, description, owner_user_id + meta polja (type, tax_id, city …).
+ * @return int ID firme (0 ako nije uspelo).
+ */
+function fc_create_company( $data ) {
+	$id = wp_insert_post(
+		wp_slash(
+			array(
+				'post_type'    => 'fc_firma',
+				'post_status'  => 'publish',
+				'post_title'   => sanitize_text_field( $data['name'] ?? '' ),
+				'post_content' => sanitize_textarea_field( $data['description'] ?? '' ),
+				'post_author'  => absint( $data['owner_user_id'] ?? 0 ),
+				'post_date'    => $data['created_at'] ?? current_time( 'mysql' ),
+			)
+		),
+		true
+	);
+	if ( is_wp_error( $id ) || ! $id ) {
+		return 0;
+	}
+	fc_company_save_fields( $id, $data );
+	do_action( 'fc_company_created', (int) $id, $data );
+	return (int) $id;
+}
+
+/**
+ * Menja podatke firme.
+ *
+ * @param int   $id   ID firme.
+ * @param array $data Polja.
+ * @return bool
+ */
+function fc_update_company( $id, $data ) {
+	$post = array( 'ID' => (int) $id );
+	if ( isset( $data['name'] ) ) {
+		$post['post_title'] = sanitize_text_field( $data['name'] );
+	}
+	if ( isset( $data['description'] ) ) {
+		$post['post_content'] = sanitize_textarea_field( $data['description'] );
+	}
+	if ( isset( $data['owner_user_id'] ) ) {
+		$post['post_author'] = absint( $data['owner_user_id'] );
+	}
+	if ( count( $post ) > 1 ) {
+		wp_update_post( wp_slash( $post ) );
+	}
+	fc_company_save_fields( $id, $data );
+	do_action( 'fc_company_updated', (int) $id, $data );
+	return true;
+}
+
+/**
+ * ID-evi firmi po meta uslovima (standardni WP_Query).
+ *
+ * @param array $meta_query meta_query.
+ * @param array $args       Dodatni WP_Query argumenti (orderby, posts_per_page …).
+ * @return int[]
+ */
+function fc_company_ids( $meta_query = array(), $args = array() ) {
+	$q = new WP_Query(
+		array_merge(
+			array(
+				'post_type'      => 'fc_firma',
+				'post_status'    => 'publish',
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+				'meta_query'     => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery
+			),
+			$args
+		)
+	);
+	return array_map( 'intval', $q->posts );
+}
+
+/**
+ * Firma po PIB-u.
+ *
+ * @param string $tax_id PIB.
+ * @return object|null
+ */
+function fc_find_company_by_tax_id( $tax_id ) {
+	$tax_id = trim( (string) $tax_id );
+	if ( '' === $tax_id ) {
+		return null;
+	}
+	$ids = fc_company_ids( array( array( 'key' => '_fc_tax_id', 'value' => $tax_id ) ), array( 'posts_per_page' => 1, 'post_status' => 'any' ) );
+	return $ids ? fc_get_company( $ids[0] ) : null;
+}
+
+/**
+ * Povezuje WP korisnika sa firmom (user meta).
+ *
+ * @param int    $user_id    WP korisnik.
+ * @param int    $company_id Firma.
+ * @param string $role       owner|manager|employee.
+ * @param array  $extra      phone, position, activation_key.
+ */
+function fc_add_member( $user_id, $company_id, $role = 'employee', $extra = array() ) {
+	$role = in_array( $role, array( 'owner', 'manager' ), true ) ? $role : 'employee';
+	update_user_meta( $user_id, '_fc_firma_id', (int) $company_id );
+	update_user_meta( $user_id, '_fc_uloga', $role );
+	update_user_meta( $user_id, '_fc_telefon', sanitize_text_field( $extra['phone'] ?? '' ) );
+	update_user_meta( $user_id, '_fc_pozicija', sanitize_text_field( $extra['position'] ?? '' ) );
+	update_user_meta( $user_id, '_fc_aktivacija', sanitize_text_field( $extra['activation_key'] ?? '' ) );
+	wp_cache_delete( (int) $user_id, 'fc_members' );
+	do_action( 'fc_member_added', (int) $user_id, (int) $company_id, $role );
+}
+
+/**
+ * Menja podatke člana (phone, position, activation_key, member_role).
+ *
+ * @param int   $user_id WP korisnik.
+ * @param array $data    Polja.
+ */
+function fc_update_member( $user_id, $data ) {
+	$mapa = array(
+		'phone'          => '_fc_telefon',
+		'position'       => '_fc_pozicija',
+		'activation_key' => '_fc_aktivacija',
+		'member_role'    => '_fc_uloga',
+	);
+	foreach ( $mapa as $polje => $kljuc ) {
+		if ( array_key_exists( $polje, $data ) ) {
+			update_user_meta( $user_id, $kljuc, sanitize_text_field( $data[ $polje ] ) );
+		}
+	}
+	wp_cache_delete( (int) $user_id, 'fc_members' );
+}
+
+/**
+ * Uklanja člana iz firme i briše njegov WP nalog (sadržaj prelazi na vlasnika firme).
+ *
+ * @param int $user_id WP korisnik.
+ */
+function fc_remove_member( $user_id ) {
+	$member = fc_get_member( $user_id );
+	if ( ! $member ) {
+		return;
+	}
+	require_once ABSPATH . 'wp-admin/includes/user.php';
+	$company = fc_get_company( $member->company_id );
+	wp_delete_user( (int) $user_id, $company ? (int) $company->owner_user_id : null );
+	wp_cache_delete( (int) $user_id, 'fc_members' );
+	do_action( 'fc_member_removed', (int) $user_id, (int) $member->company_id );
+}
+
+/**
+ * Član firme (podaci iz user meta) ili null.
+ *
+ * @param int $user_id WP korisnik.
+ * @return object|null user_id, company_id, member_role, phone, position, activation_key, created_at
+ */
+function fc_get_member( $user_id ) {
+	$user_id = (int) $user_id;
+	if ( ! $user_id ) {
+		return null;
+	}
+	$found  = false;
+	$member = wp_cache_get( $user_id, 'fc_members', false, $found );
+	if ( ! $found ) {
+		$company_id = (int) get_user_meta( $user_id, '_fc_firma_id', true );
+		$user       = $company_id ? get_userdata( $user_id ) : null;
+		$member     = $user ? (object) array(
+			'user_id'        => $user_id,
+			'company_id'     => $company_id,
+			'member_role'    => (string) get_user_meta( $user_id, '_fc_uloga', true ),
+			'phone'          => (string) get_user_meta( $user_id, '_fc_telefon', true ),
+			'position'       => (string) get_user_meta( $user_id, '_fc_pozicija', true ),
+			'activation_key' => (string) get_user_meta( $user_id, '_fc_aktivacija', true ),
+			'created_at'     => $user->user_registered,
+			'display_name'   => $user->display_name,
+			'user_email'     => $user->user_email,
+		) : null;
+		wp_cache_set( $user_id, $member, 'fc_members' );
+	}
+	return $member;
+}
+
+/**
+ * ID firme korisnika.
+ *
+ * @param int $user_id WP korisnik (podrazumevano ulogovani).
+ * @return int
+ */
+function fc_get_user_company_id( $user_id = 0 ) {
+	$member = fc_get_member( $user_id ? $user_id : get_current_user_id() );
+	return $member ? (int) $member->company_id : 0;
+}
+
+/**
+ * Firma ulogovanog korisnika.
+ *
+ * @return object|null
+ */
+function fc_current_company() {
+	return fc_get_company( fc_get_user_company_id() );
+}
+
+/**
+ * Da li je korisnik vlasnik svoje firme.
+ *
+ * @param int $user_id WP korisnik.
+ * @return bool
+ */
+function fc_is_company_owner( $user_id = 0 ) {
+	$member = fc_get_member( $user_id ? $user_id : get_current_user_id() );
+	return $member && 'owner' === $member->member_role;
+}
+
+/**
  * Da li je korisnik administrator naloga (manager) svoje firme.
  *
  * @param int $user_id WP korisnik.
@@ -318,9 +401,7 @@ function fc_is_company_manager( $user_id = 0 ) {
 }
 
 /**
- * Da li korisnik VODI NALOG firme: vlasnik ili administrator naloga (ili administrator sajta).
- * Vodi: sve oglase firme, prijave, zaposlene, vozni park, plaćanje.
- * Podatke firme, uloge i automatsku obnovu menja SAMO vlasnik (fc_is_company_owner).
+ * Da li korisnik VODI NALOG firme: vlasnik, administrator naloga ili administrator sajta.
  *
  * @param int $user_id WP korisnik.
  * @return bool
@@ -332,36 +413,46 @@ function fc_can_manage_account( $user_id = 0 ) {
 }
 
 /**
- * Administrator naloga firme (član sa ulogom manager) ili null.
+ * Članovi firme (WP korisnici sa _fc_firma_id = firma), vlasnik prvi.
+ *
+ * @param int $company_id Firma.
+ * @return object[] (isti oblik kao fc_get_member)
+ */
+function fc_get_company_members( $company_id ) {
+	if ( ! $company_id ) {
+		return array();
+	}
+	$ids     = get_users(
+		array(
+			'meta_key'   => '_fc_firma_id', // phpcs:ignore WordPress.DB.SlowDBQuery
+			'meta_value' => (int) $company_id, // phpcs:ignore WordPress.DB.SlowDBQuery
+			'fields'     => 'ID',
+			'orderby'    => 'display_name',
+		)
+	);
+	$clanovi = array_filter( array_map( 'fc_get_member', array_map( 'intval', $ids ) ) );
+	$red     = array( 'owner' => 0, 'manager' => 1, 'employee' => 2 );
+	usort( $clanovi, fn( $a, $b ) => ( $red[ $a->member_role ] ?? 3 ) <=> ( $red[ $b->member_role ] ?? 3 ) );
+	return array_values( $clanovi );
+}
+
+/**
+ * Administrator naloga firme ili null.
  *
  * @param int $company_id Firma.
  * @return object|null
  */
 function fc_company_manager( $company_id ) {
-	global $wpdb;
-	return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . fc_table( 'members' ) . " WHERE company_id = %d AND member_role = 'manager' LIMIT 1", $company_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	foreach ( fc_get_company_members( $company_id ) as $m ) {
+		if ( 'manager' === $m->member_role ) {
+			return $m;
+		}
+	}
+	return null;
 }
 
 /**
- * Članovi firme sa podacima iz WP korisnika.
- *
- * @param int $company_id Firma.
- * @return array Objekti: user_id, member_role, phone, position, display_name, user_email
- */
-function fc_get_company_members( $company_id ) {
-	global $wpdb;
-	return $wpdb->get_results(
-		$wpdb->prepare(
-			'SELECT m.*, u.display_name, u.user_email FROM ' . fc_table( 'members' ) . " m
-			INNER JOIN {$wpdb->users} u ON u.ID = m.user_id
-			WHERE m.company_id = %d ORDER BY FIELD(m.member_role, 'owner', 'manager', 'employee'), u.display_name", // phpcs:ignore WordPress.DB.PreparedSQL
-			$company_id
-		)
-	);
-}
-
-/**
- * Email adrese na koje idu obaveštenja o pretplati: email firme + email vlasnika.
+ * Email adrese za obaveštenja: email firme + email vlasnika.
  *
  * @param int $company_id Firma.
  * @return array
@@ -383,12 +474,12 @@ function fc_company_emails( $company_id ) {
 }
 
 /**
- * Kada administrator obriše WP korisnika iz admina, uklanja se i veza sa firmom.
+ * URL profila firme.
+ *
+ * @param int|object $company_id Firma ili ID.
+ * @return string
  */
-add_action(
-	'deleted_user',
-	function ( $user_id ) {
-		global $wpdb;
-		$wpdb->delete( fc_table( 'members' ), array( 'user_id' => (int) $user_id ) );
-	}
-);
+function fc_company_url( $company_id ) {
+	$company_id = is_object( $company_id ) ? (int) $company_id->id : (int) $company_id;
+	return $company_id ? (string) get_permalink( $company_id ) : '';
+}

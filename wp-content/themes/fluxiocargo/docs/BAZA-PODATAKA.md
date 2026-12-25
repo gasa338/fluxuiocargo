@@ -2,7 +2,9 @@
 
 Šema: `inc/baza.php` (`fc_db_install()`, WordPress `dbDelta`). Verzija: `FC_DB_VERSION` u `functions.php`.
 
-## Model oglasa: CPT + ravna tabela
+## Model oglasa: CPT + meta polja (izvor) + tabela-indeks za pretragu
+
+> v2.0: sva polja oglasa su post meta `_fc_*` (spisak: [META-POLJA.md](META-POLJA.md)); tabele `wp_fc_listing_*` su indeks koji puni `fc_listing_index_sync()`. Firme, prijave, poslovi i vozila su CPT-ovi (`cpt/`), korisnici firme user meta, šifarnici taksonomije.
 
 ```
 wp_posts (fc_load | fc_truck | fc_warehouse | fc_service)      wp_fc_listing_loads (post_id PK)

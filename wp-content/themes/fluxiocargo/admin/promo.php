@@ -101,24 +101,34 @@ function fc_admin_promo_status() {
  * Generalna tabela pravila po firmi.
  */
 function fc_admin_company_rules_table() {
-	global $wpdb;
-	$t        = fc_table( 'companies' );
 	$search   = sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
 	$only     = sanitize_key( $_GET['only'] ?? '' ); // phpcs:ignore WordPress.Security.NonceVerification
 	$paged    = max( 1, absint( $_GET['paged'] ?? 1 ) ); // phpcs:ignore WordPress.Security.NonceVerification
 	$per_page = 50;
 
-	$where = array( '1=1' );
+	$args = array(
+		'post_type'      => 'fc_firma',
+		'post_status'    => 'publish',
+		'posts_per_page' => $per_page,
+		'paged'          => $paged,
+		'orderby'        => 'title',
+		'order'          => 'ASC',
+		'fields'         => 'ids',
+	);
 	if ( $search ) {
-		$like    = '%' . $wpdb->esc_like( $search ) . '%';
-		$where[] = $wpdb->prepare( '(name LIKE %s OR tax_id LIKE %s OR email LIKE %s)', $like, $like, $like );
+		$args['s'] = $search;
 	}
 	if ( 'custom' === $only ) {
-		$where[] = '(promo_hours >= 0 OR promo_auto >= 0 OR can_claim >= 0)';
+		$args['meta_query'] = array( // phpcs:ignore WordPress.DB.SlowDBQuery
+			'relation' => 'OR',
+			array( 'key' => '_fc_promo_hours', 'value' => 0, 'compare' => '>=', 'type' => 'NUMERIC' ),
+			array( 'key' => '_fc_promo_auto', 'value' => 0, 'compare' => '>=', 'type' => 'NUMERIC' ),
+			array( 'key' => '_fc_can_claim', 'value' => 0, 'compare' => '>=', 'type' => 'NUMERIC' ),
+		);
 	}
-	$sql_w = implode( ' AND ', $where );
-	$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $t WHERE $sql_w" ); // phpcs:ignore WordPress.DB.PreparedSQL
-	$rows  = $wpdb->get_results( "SELECT * FROM $t WHERE $sql_w ORDER BY name LIMIT " . (int) ( ( $paged - 1 ) * $per_page ) . ', ' . (int) $per_page ); // phpcs:ignore WordPress.DB.PreparedSQL
+	$q     = new WP_Query( $args );
+	$total = (int) $q->found_posts;
+	$rows  = array_filter( array_map( 'fc_get_company', $q->posts ) );
 	$types = fc_company_types();
 	$base  = admin_url( 'admin.php?page=fc-promo&s=' . rawurlencode( $search ) . '&only=' . $only );
 
@@ -167,7 +177,7 @@ function fc_admin_company_rules_table() {
 				<tr>
 					<td>
 						<input type="hidden" name="rules[<?php echo $id; // phpcs:ignore ?>][id]" value="<?php echo $id; // phpcs:ignore ?>">
-						<strong><a href="<?php echo esc_url( admin_url( 'admin.php?page=fc-companies&edit=' . $id ) ); ?>"><?php echo esc_html( $row->name ); ?></a></strong>
+						<strong><a href="<?php echo esc_url( get_edit_post_link( $id ) ); ?>"><?php echo esc_html( $row->name ); ?></a></strong>
 						<div class="row-actions" style="position:static;"><?php echo esc_html( $row->email ); ?></div>
 					</td>
 					<td><?php echo esc_html( $types[ $row->type ] ?? $row->type ); ?></td>

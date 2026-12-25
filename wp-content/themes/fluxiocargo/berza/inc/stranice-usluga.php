@@ -6,7 +6,8 @@
  *
  *   - Šablon: sekcija "Stranica usluge firme" (patterns/usluga-firme.php) – ubacuje se sama u novu uslugu u adminu
  *   - fc_usluga_stranica_html( $d )   pravi blokove stranice iz podataka (naslov, uvod, uključeno, koraci, područje…)
- *   - Admin (Berza → Usluge → izmena): okvir "Usluga – firma i podaci" (firma vlasnik, tip, lokacija, cena…)
+ *   - Admin (Berza → Ostale usluge → izmena): meta box "Podaci oglasa" (firma vlasnik, naslov, lokacija, cena…)
+ *     i okvir taksonomije Tipovi usluga
  *   - Firma u "Moje usluge" menja osnovne podatke oglasa; sadržaj stranice ostaje (opis ide u izvod)
  *   - fc_usluge_primeri()             8 primera usluga špediterskih firmi (wp fc usluge-primeri / Osveži test podatke)
  *
@@ -103,100 +104,23 @@ function fc_usluga_stranica_html( $d ) {
 	return $out;
 }
 
-/*
- * ------------------------------------------------------------------
- * Admin: firma vlasnik i podaci usluge u blok editoru
- * ------------------------------------------------------------------
- */
-add_action(
-	'add_meta_boxes_fc_service',
-	function () {
-		add_meta_box(
-			'fc_usluga_podaci',
-			__( 'Usluga – firma i podaci', 'fluxiocargo' ),
-			'fc_usluga_metabox',
-			'fc_service',
-			'side',
-			'high'
-		);
-	}
-);
-
 /**
- * Meta box: firma vlasnik + osnovni podaci oglasa.
- *
- * @param WP_Post $post Usluga.
- */
-function fc_usluga_metabox( $post ) {
-	$row = fc_listing_row( $post->ID );
-	$v   = function ( $k, $def = '' ) use ( $row ) {
-		return $row && isset( $row->$k ) ? $row->$k : $def;
-	};
-	$c   = $v( 'company_id' ) ? fc_get_company( (int) $v( 'company_id' ) ) : null;
-	wp_nonce_field( 'fc_usluga_meta', 'fc_usluga_nonce' );
-	?>
-	<p><label><strong><?php esc_html_e( 'Firma (vlasnik) – ID', 'fluxiocargo' ); ?></strong><br>
-	<input type="number" min="1" class="widefat" name="fc_usluga[company_id]" value="<?php echo (int) $v( 'company_id', 0 ); ?>" required></label>
-	<?php if ( $c ) : ?><span class="description"><?php echo esc_html( $c->name . ' · ' . $c->city ); ?></span><?php endif; ?>
-	<br><span class="description"><?php esc_html_e( 'ID firme je u listi Berza → Firme.', 'fluxiocargo' ); ?></span></p>
-	<p><label><strong><?php esc_html_e( 'Tip usluge', 'fluxiocargo' ); ?></strong><br>
-	<select class="widefat" name="fc_usluga[service_type_id]">
-		<?php foreach ( fc_get_lookups( 'service_type' ) as $id => $naziv ) : ?>
-			<option value="<?php echo (int) $id; ?>" <?php selected( (int) $v( 'service_type_id' ), (int) $id ); ?>><?php echo esc_html( $naziv ); ?></option>
-		<?php endforeach; ?>
-	</select></label></p>
-	<p><label><strong><?php esc_html_e( 'Naslov u listi usluga', 'fluxiocargo' ); ?></strong><br><input class="widefat" name="fc_usluga[headline]" value="<?php echo esc_attr( (string) $v( 'headline' ) ); ?>"></label></p>
-	<p><label><?php esc_html_e( 'Država (ISO2)', 'fluxiocargo' ); ?><br><input class="widefat" name="fc_usluga[country]" maxlength="2" value="<?php echo esc_attr( (string) $v( 'country', 'RS' ) ); ?>"></label></p>
-	<p><label><?php esc_html_e( 'Grad', 'fluxiocargo' ); ?><br><input class="widefat" name="fc_usluga[city]" value="<?php echo esc_attr( (string) $v( 'city' ) ); ?>"></label></p>
-	<p><label><?php esc_html_e( 'Područje rada', 'fluxiocargo' ); ?><br><input class="widefat" name="fc_usluga[area]" value="<?php echo esc_attr( (string) $v( 'area' ) ); ?>"></label></p>
-	<p><label><?php esc_html_e( 'Cena (0 = po dogovoru)', 'fluxiocargo' ); ?><br><input class="widefat" type="number" step="0.01" min="0" name="fc_usluga[price]" value="<?php echo esc_attr( fc_format_num( $v( 'price', 0 ) ) ); ?>"></label></p>
-	<?php
-}
-
-/**
- * Čuvanje meta box-a: red u tabeli usluga (bez diranja sadržaja stranice).
- */
-add_action(
-	'save_post_fc_service',
-	function ( $post_id ) {
-		if ( ! isset( $_POST['fc_usluga_nonce'] ) || ! wp_verify_nonce( sanitize_key( $_POST['fc_usluga_nonce'] ), 'fc_usluga_meta' ) || ! current_user_can( 'edit_post', $post_id ) || wp_is_post_revision( $post_id ) ) {
-			return;
-		}
-		$raw = (array) wp_unslash( $_POST['fc_usluga'] ?? array() ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-		fc_usluga_upisi_red(
-			$post_id,
-			array(
-				'company_id'      => absint( $raw['company_id'] ?? 0 ),
-				'service_type_id' => absint( $raw['service_type_id'] ?? 0 ),
-				'headline'        => sanitize_text_field( $raw['headline'] ?? '' ),
-				'country'         => strtoupper( sanitize_text_field( $raw['country'] ?? 'RS' ) ),
-				'city'            => sanitize_text_field( $raw['city'] ?? '' ),
-				'area'            => sanitize_text_field( $raw['area'] ?? '' ),
-				'price'           => fc_num( $raw['price'] ?? 0 ),
-			)
-		);
-	}
-);
-
-/**
- * Upisuje/menja red usluge u ravnoj tabeli (novi red dobija šifru).
+ * Upisuje podatke usluge u meta polja (firma vlasnik, naslov, lokacija…) i tip usluge (taksonomija), pa osvežava indeks.
+ * U adminu isto rade meta box "Podaci oglasa" (cpt/oglasi.php) i okvir taksonomije "Tipovi usluga".
  *
  * @param int   $post_id Usluga.
- * @param array $polja   Kolone.
+ * @param array $polja   company_id, service_type_id, headline, country, city, area, price, currency, contact_pref.
  */
 function fc_usluga_upisi_red( $post_id, $polja ) {
-	global $wpdb;
-	$t   = fc_listing_table( 'service' );
-	$ima = $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM $t WHERE post_id = %d", $post_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-	$red = array_intersect_key( $polja, array_flip( fc_listing_columns( 'service' ) ) );
-	if ( $ima ) {
-		$wpdb->update( $t, $red, array( 'post_id' => (int) $post_id ) );
-	} else {
-		$red['post_id'] = (int) $post_id;
-		$red['code']    = fc_generate_code();
-		$wpdb->insert( $t, $red );
+	if ( ! get_post_meta( $post_id, '_fc_code', true ) ) {
+		$polja['code'] = fc_generate_code();
 	}
-	fc_listing_cache_clear( (int) $post_id );
+	if ( isset( $polja['service_type_id'] ) ) {
+		wp_set_object_terms( $post_id, array_filter( array( (int) $polja['service_type_id'] ) ), 'fc_tip_usluge' );
+		unset( $polja['service_type_id'] );
+	}
+	fc_meta_upisi( $post_id, $polja );
+	fc_listing_index_sync( $post_id );
 }
 
 /*
@@ -335,14 +259,12 @@ function fc_usluge_primeri() {
  */
 function fc_usluge_primeri_upisi() {
 	global $wpdb;
-	$ct     = fc_table( 'companies' );
-	$firme  = array_map(
-		'intval',
-		array_merge(
-			(array) $wpdb->get_col( "SELECT id FROM $ct WHERE email IN ('demo-shipper@example.com','demo-carrier@example.com','demo-vip@example.com') ORDER BY FIELD(email,'demo-shipper@example.com','demo-carrier@example.com','demo-vip@example.com')" ), // phpcs:ignore WordPress.DB.PreparedSQL
-			(array) $wpdb->get_col( "SELECT c.id FROM $ct c INNER JOIN " . fc_listing_table( 'load' ) . " l ON l.company_id = c.id WHERE c.blocked = 0 AND c.legacy_id > 0 GROUP BY c.id ORDER BY COUNT(*) DESC LIMIT 10" ) // phpcs:ignore WordPress.DB.PreparedSQL
-		)
-	);
+	// Demo firme prvo, pa prenete firme (sa ID-em sa starog sajta).
+	$demo  = array();
+	foreach ( array( 'demo-shipper@example.com', 'demo-carrier@example.com', 'demo-vip@example.com' ) as $mejl ) {
+		$demo = array_merge( $demo, fc_company_ids( array( array( 'key' => '_fc_email', 'value' => $mejl ) ) ) );
+	}
+	$firme = array_merge( $demo, fc_company_ids( array( array( 'key' => '_fc_legacy_id', 'value' => 0, 'compare' => '>', 'type' => 'NUMERIC' ) ), array( 'posts_per_page' => 10 ) ) );
 	$tipovi = array_flip( array_map( 'strval', fc_get_lookups( 'service_type' ) ) );
 	$novih  = 0;
 	if ( ! $firme ) {

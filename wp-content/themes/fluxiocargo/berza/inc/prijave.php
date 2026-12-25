@@ -16,9 +16,10 @@
  *   Vlasnik oglasa u formi može da isključi preuzimanje za svoj oglas (_fc_allow_claim).
  *   Admin i vlasnik oglasa mogu da "ponovo otvore" zatvoren oglas.
  *
- * Tabela fc_applications: post_id, kind, owner_company_id, company_id, user_id, type (apply|claim),
- *                          message, price, currency, status (pending|accepted|rejected|withdrawn).
- * Oglas: _fc_claim_company, _fc_claim_type (claim|accepted), _fc_claim_at.
+ * Prijava je CPT fc_prijava (cpt/prijava.php): post_parent = oglas, autor = korisnik, sadržaj = poruka,
+ *   meta _fc_kind, _fc_owner_company_id, _fc_company_id, _fc_type (apply|claim), _fc_price, _fc_currency,
+ *   _fc_status (pending|accepted|rejected|withdrawn).
+ * Oglas: meta _fc_claim_company, _fc_claim_type (claim|accepted|offer), _fc_claim_at.
  *
  * Akcije (admin-post.php): fc_apply, fc_claim, fc_application_decide, fc_application_withdraw, fc_listing_reopen.
  * Hookovi: fc_application_created, fc_application_status_changed, fc_listing_claimed, fc_listing_reopened.
@@ -144,11 +145,17 @@ function fc_user_can_claim( $row ) {
  * @return object|null
  */
 function fc_get_company_application( $post_id, $company_id ) {
-	global $wpdb;
 	if ( ! $company_id ) {
 		return null;
 	}
-	return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . fc_table( 'applications' ) . ' WHERE post_id = %d AND company_id = %d', $post_id, $company_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	$ids = fc_prijava_ids(
+		array(
+			'post_id'    => $post_id,
+			'company_id' => $company_id,
+			'limit'      => 1,
+		)
+	);
+	return $ids ? fc_prijava_objekat( $ids[0] ) : null;
 }
 
 /**
@@ -158,8 +165,7 @@ function fc_get_company_application( $post_id, $company_id ) {
  * @return object|null
  */
 function fc_get_application( $id ) {
-	global $wpdb;
-	return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . fc_table( 'applications' ) . ' WHERE id = %d', $id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	return fc_prijava_objekat( (int) $id );
 }
 
 /**
@@ -170,20 +176,8 @@ function fc_get_application( $id ) {
  * @return array
  */
 function fc_get_applications( $where_args, $limit = 100 ) {
-	global $wpdb;
-	$where = array( '1=1' );
-	foreach ( array( 'post_id', 'company_id', 'owner_company_id' ) as $col ) {
-		if ( ! empty( $where_args[ $col ] ) ) {
-			$where[] = $wpdb->prepare( "a.$col = %d", $where_args[ $col ] ); // phpcs:ignore WordPress.DB.PreparedSQL
-		}
-	}
-	return $wpdb->get_results(
-		'SELECT a.*, c.name AS company_name, p.post_title AS listing_title, p.post_status AS listing_status
-		FROM ' . fc_table( 'applications' ) . ' a
-		LEFT JOIN ' . fc_table( 'companies' ) . " c ON c.id = a.company_id
-		LEFT JOIN {$wpdb->posts} p ON p.ID = a.post_id
-		WHERE " . implode( ' AND ', $where ) . ' ORDER BY a.id DESC LIMIT ' . (int) $limit // phpcs:ignore WordPress.DB.PreparedSQL
-	);
+	$where_args['limit'] = $limit;
+	return array_values( array_filter( array_map( 'fc_prijava_objekat', fc_prijava_ids( $where_args ) ) ) );
 }
 
 /**
@@ -193,8 +187,15 @@ function fc_get_applications( $where_args, $limit = 100 ) {
  * @return int
  */
 function fc_count_pending_applications( $company_id ) {
-	global $wpdb;
-	return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . fc_table( 'applications' ) . " WHERE owner_company_id = %d AND status = 'pending'", $company_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	return count(
+		fc_prijava_ids(
+			array(
+				'owner_company_id' => $company_id,
+				'status'           => 'pending',
+				'limit'            => 500,
+			)
+		)
+	);
 }
 
 /**
@@ -220,35 +221,46 @@ function fc_application_statuses() {
  * @return int ID prijave.
  */
 function fc_create_application( $row, $type, $data = array() ) {
-	global $wpdb;
-	$fields = array(
-		'post_id'          => (int) $row->id,
+	$company_id = fc_get_user_company_id();
+	$meta       = array(
 		'kind'             => $row->kind,
 		'owner_company_id' => (int) $row->company_id,
-		'company_id'       => fc_get_user_company_id(),
-		'user_id'          => get_current_user_id(),
+		'company_id'       => $company_id,
 		'type'             => 'claim' === $type ? 'claim' : 'apply',
-		'message'          => sanitize_textarea_field( $data['message'] ?? '' ),
-		'price'            => fc_num( $data['price'] ?? 0 ),
-		'currency'         => isset( fc_currencies()[ $data['currency'] ?? '' ] ) ? $data['currency'] : 'EUR',
 		'status'           => 'claim' === $type ? 'accepted' : 'pending',
-		'created_at'       => current_time( 'mysql' ),
+	);
+	$poruka = sanitize_textarea_field( $data['message'] ?? '' );
+	$cena   = array(
+		'price'    => fc_num( $data['price'] ?? 0 ),
+		'currency' => isset( fc_currencies()[ $data['currency'] ?? '' ] ) ? $data['currency'] : 'EUR',
 	);
 
-	// Firma koja je povukla prijavu može ponovo da se prijavi - isti red se ažurira (UNIQUE oglas+firma).
-	$existing = fc_get_company_application( $row->id, $fields['company_id'] );
+	// Firma koja je povukla prijavu može ponovo da se prijavi – ista prijava se ažurira (jedna po oglasu i firmi).
+	$existing = fc_get_company_application( $row->id, $company_id );
 	if ( $existing ) {
-		$fields['updated_at'] = $fields['created_at'];
-		unset( $fields['created_at'] );
-		if ( '' === $fields['message'] ) { // Preuzimanje posle prijave: zadrži poruku i cenu iz prijave.
-			unset( $fields['message'], $fields['price'], $fields['currency'] );
+		$id      = (int) $existing->id;
+		$postarr = array( 'ID' => $id );
+		if ( '' !== $poruka ) { // Preuzimanje posle prijave: zadrži poruku i cenu iz prijave.
+			$postarr['post_content'] = $poruka;
+			$meta                    = array_merge( $meta, $cena );
 		}
-		$wpdb->update( fc_table( 'applications' ), $fields, array( 'id' => $existing->id ) );
-		$id = (int) $existing->id;
+		wp_update_post( wp_slash( $postarr ) );
 	} else {
-		$wpdb->insert( fc_table( 'applications' ), $fields );
-		$id = (int) $wpdb->insert_id;
+		$id   = (int) wp_insert_post(
+			wp_slash(
+				array(
+					'post_type'    => 'fc_prijava',
+					'post_status'  => 'publish',
+					'post_parent'  => (int) $row->id,
+					'post_author'  => get_current_user_id(),
+					'post_title'   => $row->code . ' – ' . fc_company_name_cached( $company_id ),
+					'post_content' => $poruka,
+				)
+			)
+		);
+		$meta = array_merge( $meta, $cena );
 	}
+	fc_meta_upisi( $id, $meta );
 	do_action( 'fc_application_created', $id, $row, $type );
 	return $id;
 }
@@ -260,15 +272,8 @@ function fc_create_application( $row, $type, $data = array() ) {
  * @param string $status Status.
  */
 function fc_set_application_status( $id, $status ) {
-	global $wpdb;
-	$wpdb->update(
-		fc_table( 'applications' ),
-		array(
-			'status'     => $status,
-			'updated_at' => current_time( 'mysql' ),
-		),
-		array( 'id' => (int) $id )
-	);
+	update_post_meta( (int) $id, '_fc_status', $status );
+	wp_update_post( array( 'ID' => (int) $id ) ); // Osvežava "poslednja promena".
 	do_action( 'fc_application_status_changed', (int) $id, $status );
 }
 
@@ -291,7 +296,13 @@ function fc_close_listing( $post_id, $company_id, $type ) {
 	);
 
 	// Ostale prijave na čekanju se odbijaju.
-	$others = $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM ' . fc_table( 'applications' ) . " WHERE post_id = %d AND company_id <> %d AND status = 'pending'", $post_id, $company_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+	$others = fc_prijava_ids(
+		array(
+			'post_id'         => $post_id,
+			'exclude_company' => $company_id,
+			'status'          => 'pending',
+		)
+	);
 	foreach ( $others as $other_id ) {
 		fc_set_application_status( $other_id, 'rejected' );
 		fc_notify_application_status( $other_id );
@@ -317,7 +328,9 @@ function fc_reopen_listing( $post_id ) {
 	);
 	if ( $company_id ) {
 		// Preuzimanje/prihvaćena prijava te firme postaje "povučena" da bi mogla ponovo da se prijavi.
-		$wpdb->query( $wpdb->prepare( 'UPDATE ' . fc_table( 'applications' ) . " SET status = 'withdrawn', updated_at = %s WHERE post_id = %d AND company_id = %d AND status = 'accepted'", current_time( 'mysql' ), $post_id, $company_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		foreach ( fc_prijava_ids( array( 'post_id' => $post_id, 'company_id' => $company_id, 'status' => 'accepted' ) ) as $app_id ) {
+			update_post_meta( $app_id, '_fc_status', 'withdrawn' );
+		}
 	}
 	do_action( 'fc_listing_reopened', (int) $post_id, $company_id );
 }

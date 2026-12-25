@@ -3,10 +3,11 @@
  * Modul ADMIN (folder admin/) – meni "Berza" u administraciji i link "Opcije teme" u meniju Izgled.
  *
  *   Berza
- *     ├─ Firme         admin/firme.php       (pretplate, ručne uplate, blokiranje, podsetnici)
+ *     ├─ Pregled       brojevi i prečice (ova datoteka)
+ *     ├─ Firme, Utovari, Slobodni kamioni, Skladišta, Ostale usluge, Prijave, Poslovi, Vozni park
+ *     │                standardne WP liste CPT-ova (cpt/*.php – kolone, filteri, meta box-ovi; admin/oglasi.php – akcije nad oglasima)
+ *     ├─ Tipovi vozila, Nadgradnje, Tipovi skladišta, Tipovi usluga – WP taksonomije (cpt/taksonomije.php)
  *     ├─ Promocije i pravila  admin/promo.php  (generalni promo, isticanje oglasa, prijave, preuzimanje, pravila po firmi)
- *     ├─ Šifarnici     admin/sifarnici.php   (tipovi vozila, nadgradnje, tipovi skladišta, tipovi usluga)
- *     ├─ Utovari / Slobodni kamioni / Skladišta / Ostale usluge – WP liste CPT oglasa (admin/oglasi.php: kolone, akcije, meta box)
  *     ├─ Uvoz          admin/uvoz.php        (migracija sa starog sajta, test podaci – inc/uvoz.php)
  *     └─ Podešavanja   inc/opcije.php        (opcije teme)
  *
@@ -17,24 +18,67 @@
 
 defined( 'ABSPATH' ) || exit;
 
-foreach ( array( 'firme', 'oglasi', 'sifarnici', 'promo', 'uvoz' ) as $fc_admin_deo ) {
+foreach ( array( 'oglasi', 'promo', 'uvoz' ) as $fc_admin_deo ) {
 	require_once FC_DIR . '/admin/' . $fc_admin_deo . '.php';
 }
 
 add_action(
 	'admin_menu',
 	function () {
-		add_menu_page( __( 'Berza', 'fluxiocargo' ), __( 'Berza', 'fluxiocargo' ), 'manage_options', 'fc-companies', 'fc_admin_companies_page', 'dashicons-car', 26 );
-		add_submenu_page( 'fc-companies', __( 'Firme', 'fluxiocargo' ), __( 'Firme', 'fluxiocargo' ), 'manage_options', 'fc-companies', 'fc_admin_companies_page' );
+		add_menu_page( __( 'Berza', 'fluxiocargo' ), __( 'Berza', 'fluxiocargo' ), 'manage_options', 'fc-companies', 'fc_admin_pregled_page', 'dashicons-car', 26 );
+		add_submenu_page( 'fc-companies', __( 'Pregled', 'fluxiocargo' ), __( 'Pregled', 'fluxiocargo' ), 'manage_options', 'fc-companies', 'fc_admin_pregled_page' );
 		add_submenu_page( 'fc-companies', __( 'Promocije i pravila', 'fluxiocargo' ), __( 'Promocije i pravila', 'fluxiocargo' ), 'manage_options', 'fc-promo', 'fc_admin_promo_page' );
-		add_submenu_page( 'fc-companies', __( 'Šifarnici', 'fluxiocargo' ), __( 'Šifarnici', 'fluxiocargo' ), 'manage_options', 'fc-lookups', 'fc_admin_lookups_page' );
 		add_submenu_page( 'fc-companies', __( 'Uvoz', 'fluxiocargo' ), __( 'Uvoz', 'fluxiocargo' ), 'manage_options', 'fc-uvoz', 'fc_admin_uvoz_page' );
 		add_submenu_page( 'fc-companies', __( 'Podešavanja', 'fluxiocargo' ), __( 'Podešavanja', 'fluxiocargo' ), 'manage_options', 'fc-options', 'fc_render_options_page' );
 
 		add_theme_page( __( 'Opcije teme', 'fluxiocargo' ), __( 'Opcije teme', 'fluxiocargo' ), 'manage_options', 'fc-theme-options', 'fc_render_options_page' );
 	},
-	9 // Pre CPT podmenija (Utovari, Slobodni kamioni ...) da bi "Firme" ostale prva stavka.
+	9 // Pre CPT podmenija (Firme, Utovari …) da bi "Pregled" bio prva stavka.
 );
+
+/**
+ * Taksonomije (šifarnici) u meniju Berza – posle CPT podmenija.
+ */
+add_action(
+	'admin_menu',
+	function () {
+		$tax = array(
+			'fc_tip_vozila'    => array( __( 'Tipovi vozila', 'fluxiocargo' ), 'fc_load' ),
+			'fc_nadogradnja'   => array( __( 'Nadgradnje', 'fluxiocargo' ), 'fc_load' ),
+			'fc_tip_skladista' => array( __( 'Tipovi skladišta', 'fluxiocargo' ), 'fc_warehouse' ),
+			'fc_tip_usluge'    => array( __( 'Tipovi usluga', 'fluxiocargo' ), 'fc_service' ),
+		);
+		foreach ( $tax as $taksonomija => $t ) {
+			add_submenu_page( 'fc-companies', $t[0], $t[0], 'manage_categories', 'edit-tags.php?taxonomy=' . $taksonomija . '&post_type=' . $t[1] );
+		}
+	},
+	20
+);
+
+/**
+ * Berza → Pregled: brojevi i prečice.
+ */
+function fc_admin_pregled_page() {
+	$redovi = array(
+		'fc_firma'     => __( 'Firme', 'fluxiocargo' ),
+		'fc_load'      => __( 'Utovari', 'fluxiocargo' ),
+		'fc_truck'     => __( 'Slobodni kamioni', 'fluxiocargo' ),
+		'fc_warehouse' => __( 'Skladišta', 'fluxiocargo' ),
+		'fc_service'   => __( 'Ostale usluge', 'fluxiocargo' ),
+		'fc_prijava'   => __( 'Prijave', 'fluxiocargo' ),
+		'fc_posao'     => __( 'Poslovi', 'fluxiocargo' ),
+		'fc_vozilo'    => __( 'Vozni park', 'fluxiocargo' ),
+		'fc_kb'        => __( 'Baza znanja', 'fluxiocargo' ),
+	);
+	echo '<div class="wrap"><h1>' . esc_html__( 'Berza – pregled', 'fluxiocargo' ) . '</h1><table class="widefat striped" style="max-width:560px"><tbody>';
+	foreach ( $redovi as $post_type => $naziv ) {
+		if ( ! post_type_exists( $post_type ) ) {
+			continue;
+		}
+		printf( '<tr><td><a href="%s">%s</a></td><td style="text-align:right"><strong>%s</strong></td></tr>', esc_url( admin_url( 'edit.php?post_type=' . $post_type ) ), esc_html( $naziv ), esc_html( number_format_i18n( (int) wp_count_posts( $post_type )->publish ) ) );
+	}
+	echo '</tbody></table></div>';
+}
 
 /**
  * Admin poruka posle akcije (?fc_msg=...).

@@ -1,39 +1,27 @@
 <?php
 /**
- * SKLADIŠTENJE OGLASA – Custom Post Type + RAVNA TABELA (hibrid).
+ * SKLADIŠTENJE OGLASA – CPT + META POLJA (izvor) + TABELA-INDEKS (brza pretraga).
  *
- * Svaka vrsta oglasa (fc_listing_kinds()) je nezavisan CPT i ima svoju tabelu sa kolonama:
+ *   wp_posts                 jedan oglas (fc_load | fc_truck | fc_warehouse | fc_service): naslov, URL, opis,
+ *                            autor, status (publish = aktivan, trash = obrisan), datum objave
+ *   wp_postmeta  _fc_*       SVA polja oglasa – spisak po vrsti u cpt/utovar.php, kamion.php, skladiste.php, usluga.php
+ *   taksonomije              fc_tip_vozila, fc_nadogradnja, fc_tip_skladista, fc_tip_usluge (cpt/taksonomije.php)
+ *   wp_fc_listing_{loads|trucks|warehouses|services}, wp_fc_listing_requirements, wp_fc_listing_stops
+ *                            INDEKS za pretragu – puni ga fc_listing_index_sync() iz meta polja i taksonomija
+ *                            posle svakog čuvanja; ne menja se ručno (može se ponovo izgraditi: wp fc indeks).
  *
- *   wp_posts                         jedan oglas
- *     post_type                      fc_load | fc_truck | fc_warehouse | fc_service
- *     post_title / post_name         generisan naslov i URL ("Utovar Beograd (RS) → München (DE)")
- *     post_content                   opis
- *     post_author                    korisnik koji je objavio
- *     post_status                    publish = aktivan, trash = obrisan (meko brisanje, može da se vrati)
- *     post_date                      vreme objave
- *   wp_fc_listing_{loads|trucks|warehouses|services}   (ključ post_id) – SVA polja kao kolone:
- *     code, company_id, contact_pref, views, promo_until, allow_claim, claim_*, legacy_id, import_tag
- *     + polja vrste (from_country, from_city, from_date, weight_t ... – vidi inc/baza.php)
- *   wp_fc_listing_requirements       više vrednosti: traženi tipovi vozila / nadgradnje (utovar)
- *   wp_fc_listing_stops              dodatna mesta utovara/istovara (utovar)
- *
- * Zašto hibrid: post daje URL, Yoast, sitemap i WP admin listu; tabela daje brzu pretragu
- * (jedan JOIN umesto po jednog wp_postmeta spoja za svaki filter) – važno za desetine hiljada utovara.
- *
- * Funkcije (iste kao u v1.1 – ostatak koda ne zna kako se čuva):
+ * Funkcije (ostatak koda ne zna kako se čuva):
  *   fc_listing_row( $post )                          post -> objekat sa svim poljima ($row->from_city ...)
- *   fc_listing_rows( $post_ids )                     više oglasa odjednom (2–4 upita za celu stranu)
- *   fc_store_listing( $kind, $clean, $id, $extra )   upis posta + reda u tabeli, vraća ID ili WP_Error
- *   fc_listing_update( $id, $fields )                izmena pojedinih kolona (promo, preuzimanje, pregledi)
- *   fc_listing_field( $id, $field )                  jedna kolona
+ *   fc_listing_rows( $post_ids )                     više oglasa odjednom (čita indeks: 2–4 upita za celu stranu)
+ *   fc_store_listing( $kind, $clean, $id, $extra )   upis posta + meta + taksonomija + indeks, vraća ID ili WP_Error
+ *   fc_listing_update( $id, $fields )                izmena pojedinih polja (promo, dodela, pregledi) – meta + indeks
+ *   fc_listing_field( $id, $field )                  jedno polje
+ *   fc_listing_index_sync( $id )                     meta → indeks (jedan oglas)
  *   fc_run_listing_query( $kind, $where, $args )     ['items' => rows, 'total' => N]
- *   fc_mq_in / fc_mq_like / fc_mq_cmp                delovi WHERE uslova za pretragu (vidi ispod)
- *   fc_count_company_listings( $kind, $company_id )
+ *   fc_mq_in / fc_mq_like / fc_mq_cmp                delovi WHERE uslova za pretragu (nad indeksom, alias l)
  *
  * Hookovi: fc_listing_saved( $id, $kind, $is_new, $clean ), filter fc_listing_row( $row, $post ),
  *          filter fc_listing_query_where( $where, $kind, $args )
- *
- * Dokumentacija: berza/README.md, docs/BAZA-PODATAKA.md
  *
  * @package fluxiocargo
  */
@@ -67,68 +55,54 @@ function fc_listing_columns( $kind ) {
 }
 
 /**
- * Polja sa više vrednosti (tabela fc_listing_requirements) – ključ => kind u tabeli.
+ * Numeričke kolone indeksa (prazna meta vrednost se upisuje kao 0).
+ *
+ * @param string $kind Vrsta.
+ * @return string[]
+ */
+function fc_listing_numeric_columns( $kind ) {
+	global $wpdb;
+	static $cache = array();
+	if ( ! isset( $cache[ $kind ] ) ) {
+		$cache[ $kind ] = array();
+		foreach ( (array) $wpdb->get_results( 'SHOW COLUMNS FROM ' . fc_listing_table( $kind ) ) as $c ) { // phpcs:ignore WordPress.DB.PreparedSQL
+			if ( preg_match( '/int|decimal/i', $c->Type ) && ! preg_match( '/_lat|_lng/', $c->Field ) ) {
+				$cache[ $kind ][] = $c->Field;
+			}
+		}
+	}
+	return $cache[ $kind ];
+}
+
+/**
+ * Polja sa više vrednosti (taksonomije; u indeksu tabela fc_listing_requirements) – ključ => kind u indeksu.
  *
  * @return array
  */
 function fc_listing_multi_meta() {
-	return apply_filters(
-		'fc_listing_multi_meta',
-		array(
-			'vehicle_req' => 'vehicle',
-			'trailer_req' => 'trailer',
-		)
+	return array(
+		'vehicle_req' => 'vehicle',
+		'trailer_req' => 'trailer',
 	);
 }
 
-/*
- * ------------------------------------------------------------------
- * Registracija CPT-ova
- * ------------------------------------------------------------------
+/**
+ * Taksonomija za polje sa više vrednosti / tip (indeks kind ili kolona => taksonomija).
+ *
+ * @return array
  */
-add_action(
-	'init',
-	function () {
-		foreach ( fc_listing_kinds() as $kind => $k ) {
-			register_post_type(
-				$k['post_type'],
-				apply_filters(
-					'fc_listing_post_type_args',
-					array(
-						'labels'              => array(
-							'name'               => $k['plural'],
-							'singular_name'      => $k['label'],
-							'menu_name'          => $k['plural'],
-							'all_items'          => $k['plural'],
-							'add_new_item'       => $k['add'],
-							'edit_item'          => $k['label'],
-							'search_items'       => __( 'Pretraga', 'fluxiocargo' ),
-							'not_found'          => __( 'Nema oglasa.', 'fluxiocargo' ),
-							'not_found_in_trash' => __( 'Nema oglasa u otpadu.', 'fluxiocargo' ),
-						),
-						'public'              => true,
-						'publicly_queryable'  => true,
-						'exclude_from_search' => true,
-						'show_ui'             => true,
-						'show_in_menu'        => 'fc-companies',
-						'show_in_nav_menus'   => false,
-						'show_in_rest'        => false,
-						'has_archive'         => false,
-						'hierarchical'        => false,
-						'rewrite'             => array(
-							'slug'       => $k['slug'],
-							'with_front' => false,
-						),
-						'supports'            => array( 'title', 'editor', 'author' ),
-						'capability_type'     => 'post',
-						'map_meta_cap'        => true,
-					),
-					$kind
-				)
-			);
-		}
-	}
-);
+function fc_listing_taxonomies() {
+	return array(
+		'vehicle'           => 'fc_tip_vozila',
+		'trailer'           => 'fc_nadogradnja',
+		'vehicle_type_id'   => 'fc_tip_vozila',
+		'trailer_type_id'   => 'fc_nadogradnja',
+		'warehouse_type_id' => 'fc_tip_skladista',
+		'service_type_id'   => 'fc_tip_usluge',
+	);
+}
+
+// CPT-ovi oglasa se registruju u cpt/utovar.php, kamion.php, skladiste.php, usluga.php.
 
 /**
  * Vrsta oglasa po post type-u (fc_load -> load).
@@ -340,7 +314,7 @@ function fc_company_name_cached( $company_id ) {
  * @param int[] $post_ids Postovi.
  */
 function fc_prime_company_names( $post_ids ) {
-	global $wpdb, $fc_company_names;
+	global $fc_company_names;
 	$ids = array();
 	foreach ( (array) $post_ids as $post_id ) {
 		$ids[] = (int) fc_listing_field( $post_id, 'company_id' );
@@ -349,8 +323,9 @@ function fc_prime_company_names( $post_ids ) {
 	if ( ! $ids ) {
 		return;
 	}
-	foreach ( $wpdb->get_results( 'SELECT id, name FROM ' . fc_table( 'companies' ) . ' WHERE id IN ' . fc_sql_in( $ids, '%d' ) ) as $c ) { // phpcs:ignore WordPress.DB.PreparedSQL
-		$fc_company_names[ (int) $c->id ] = $c->name;
+	_prime_post_caches( $ids, false, false );
+	foreach ( $ids as $id ) {
+		$fc_company_names[ $id ] = get_the_title( $id );
 	}
 }
 
@@ -427,49 +402,34 @@ function fc_store_listing( $kind, $clean, $id = 0, $extra = array() ) {
 		return is_wp_error( $id ) ? $id : new WP_Error( 'db_error' );
 	}
 
-	// Red u tabeli: samo polja koja postoje kao kolone.
-	$red = array_intersect_key( $clean, array_flip( fc_listing_columns( $kind ) ) );
-	$red['post_id'] = (int) $id;
-	if ( $is_new || ! $wpdb->get_var( $wpdb->prepare( 'SELECT post_id FROM ' . fc_listing_table( $kind ) . ' WHERE post_id = %d', $id ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL
-		$wpdb->insert( fc_listing_table( $kind ), $red );
-	} else {
-		$wpdb->update( fc_listing_table( $kind ), $red, array( 'post_id' => (int) $id ) );
+	// Polja → post meta (_fc_*), samo ona koja postoje u spisku meta polja vrste.
+	$polja = fc_listing_meta_polja( $kind );
+	foreach ( $clean as $kolona => $vrednost ) {
+		if ( isset( $polja[ '_fc_' . $kolona ] ) && ! in_array( $kolona, array( 'vehicle_type_id', 'trailer_type_id', 'warehouse_type_id', 'service_type_id' ), true ) ) {
+			update_post_meta( $id, '_fc_' . $kolona, null === $vrednost ? '' : $vrednost );
+		}
 	}
 
-	// Više vrednosti (tipovi vozila / nadgradnje).
+	// Tipovi (jedna vrednost) → taksonomija.
+	foreach ( array( 'vehicle_type_id', 'trailer_type_id', 'warehouse_type_id', 'service_type_id' ) as $kolona ) {
+		if ( array_key_exists( $kolona, $clean ) ) {
+			wp_set_object_terms( $id, array_filter( array( (int) $clean[ $kolona ] ) ), fc_listing_taxonomies()[ $kolona ] );
+		}
+	}
+
+	// Više vrednosti (traženi tipovi vozila / nadgradnje) → taksonomija.
 	foreach ( fc_listing_multi_meta() as $polje => $req_kind ) {
-		if ( ! array_key_exists( $polje, (array) ( $extra['multi'] ?? array() ) ) ) {
-			continue;
-		}
-		$wpdb->delete( fc_table( 'listing_requirements' ), array( 'post_id' => $id, 'kind' => $req_kind ) );
-		foreach ( array_unique( array_filter( array_map( 'absint', (array) $extra['multi'][ $polje ] ) ) ) as $lookup_id ) {
-			$wpdb->insert( fc_table( 'listing_requirements' ), array( 'post_id' => $id, 'kind' => $req_kind, 'lookup_id' => $lookup_id ) );
+		if ( array_key_exists( $polje, (array) ( $extra['multi'] ?? array() ) ) ) {
+			wp_set_object_terms( $id, array_values( array_unique( array_filter( array_map( 'absint', (array) $extra['multi'][ $polje ] ) ) ) ), fc_listing_taxonomies()[ $req_kind ] );
 		}
 	}
 
-	// Dodatna mesta utovara/istovara.
+	// Dodatna mesta utovara/istovara → meta _fc_stops.
 	if ( null !== $stops ) {
-		$wpdb->delete( fc_table( 'listing_stops' ), array( 'post_id' => $id ) );
-		foreach ( array_values( (array) $stops ) as $i => $s ) {
-			$wpdb->insert(
-				fc_table( 'listing_stops' ),
-				array(
-					'post_id'   => $id,
-					'stop_type' => 'delivery' === ( $s['stop_type'] ?? '' ) ? 'delivery' : 'pickup',
-					'country'   => (string) ( $s['country'] ?? '' ),
-					'city'      => (string) ( $s['city'] ?? '' ),
-					'zip'       => (string) ( $s['zip'] ?? '' ),
-					'date_from' => fc_clean_date( $s['date_from'] ?? '' ),
-					'date_to'   => fc_clean_date( $s['date_to'] ?? '' ),
-					'address'   => (string) ( $s['address'] ?? '' ),
-					'lat'       => isset( $s['lat'] ) && '' !== (string) $s['lat'] ? (float) $s['lat'] : null,
-					'lng'       => isset( $s['lng'] ) && '' !== (string) $s['lng'] ? (float) $s['lng'] : null,
-					'sort'      => $i,
-				)
-			);
-		}
+		update_post_meta( $id, '_fc_stops', array_values( (array) $stops ) );
 	}
 
+	fc_listing_index_sync( $id );
 	fc_listing_cache_clear( $id );
 	do_action( 'fc_listing_saved', (int) $id, $kind, $is_new, $clean );
 	return (int) $id;
@@ -493,9 +453,79 @@ function fc_listing_update( $id, $fields ) {
 	if ( ! $fields ) {
 		return false;
 	}
+	foreach ( $fields as $kolona => $vrednost ) {
+		update_post_meta( $id, '_fc_' . $kolona, null === $vrednost ? '' : $vrednost );
+	}
 	$ok = false !== $wpdb->update( fc_listing_table( $kind ), $fields, array( 'post_id' => (int) $id ) );
 	fc_listing_cache_clear( $id );
 	return $ok;
+}
+
+/**
+ * INDEKS: upisuje red oglasa u tabelu za pretragu iz meta polja i taksonomija (i zahteve/stanice utovara).
+ *
+ * @param int $id Oglas.
+ */
+function fc_listing_index_sync( $id ) {
+	global $wpdb;
+	$post = get_post( $id );
+	$kind = $post ? fc_listing_kind_by_post_type( $post->post_type ) : '';
+	if ( ! $kind ) {
+		return;
+	}
+	$meta = fc_meta_sve( $id );
+	$red  = array( 'post_id' => (int) $id );
+	foreach ( fc_listing_columns( $kind ) as $kolona ) {
+		if ( 'post_id' === $kolona ) {
+			continue;
+		}
+		if ( isset( fc_listing_taxonomies()[ $kolona ] ) ) {
+			$termini        = wp_get_object_terms( $id, fc_listing_taxonomies()[ $kolona ], array( 'fields' => 'ids' ) );
+			$red[ $kolona ] = is_wp_error( $termini ) || ! $termini ? 0 : (int) $termini[0];
+			continue;
+		}
+		$vrednost = $meta[ $kolona ] ?? null;
+		// Prazni datumi i koordinate su NULL u indeksu.
+		if ( ( '' === $vrednost || null === $vrednost ) && ( false !== strpos( $kolona, 'date' ) || in_array( $kolona, array( 'active_until', 'claim_at', 'from_lat', 'from_lng', 'to_lat', 'to_lng' ), true ) || 'date_from' === $kolona ) ) {
+			$vrednost = null;
+		} elseif ( null === $vrednost ) {
+			continue; // Kolona zadržava podrazumevanu vrednost iz tabele.
+		} elseif ( ( '' === $vrednost || is_array( $vrednost ) ) && in_array( $kolona, fc_listing_numeric_columns( $kind ), true ) ) {
+			$vrednost = 0;
+		}
+		$red[ $kolona ] = $vrednost;
+	}
+	$wpdb->replace( fc_listing_table( $kind ), $red );
+
+	if ( 'load' === $kind ) {
+		$wpdb->delete( fc_table( 'listing_requirements' ), array( 'post_id' => (int) $id ) );
+		foreach ( fc_listing_multi_meta() as $req_kind ) {
+			$termini = wp_get_object_terms( $id, fc_listing_taxonomies()[ $req_kind ], array( 'fields' => 'ids' ) );
+			foreach ( is_wp_error( $termini ) ? array() : $termini as $term_id ) {
+				$wpdb->insert( fc_table( 'listing_requirements' ), array( 'post_id' => (int) $id, 'kind' => $req_kind, 'lookup_id' => (int) $term_id ) );
+			}
+		}
+		$wpdb->delete( fc_table( 'listing_stops' ), array( 'post_id' => (int) $id ) );
+		foreach ( array_values( (array) ( $meta['stops'] ?? array() ) ) as $i => $st ) {
+			$wpdb->insert(
+				fc_table( 'listing_stops' ),
+				array(
+					'post_id'   => (int) $id,
+					'stop_type' => 'delivery' === ( $st['stop_type'] ?? '' ) ? 'delivery' : 'pickup',
+					'country'   => (string) ( $st['country'] ?? '' ),
+					'city'      => (string) ( $st['city'] ?? '' ),
+					'zip'       => (string) ( $st['zip'] ?? '' ),
+					'date_from' => fc_clean_date( $st['date_from'] ?? '' ),
+					'date_to'   => fc_clean_date( $st['date_to'] ?? '' ),
+					'address'   => (string) ( $st['address'] ?? '' ),
+					'lat'       => isset( $st['lat'] ) && '' !== (string) $st['lat'] ? (float) $st['lat'] : null,
+					'lng'       => isset( $st['lng'] ) && '' !== (string) $st['lng'] ? (float) $st['lng'] : null,
+					'sort'      => $i,
+				)
+			);
+		}
+	}
+	fc_listing_cache_clear( $id );
 }
 
 /**
@@ -509,7 +539,7 @@ function fc_listing_cache_clear( $id ) {
 }
 
 /**
- * Trajno brisanje posta (iz otpada) briše i red, zahteve i stanice.
+ * Trajno brisanje posta (iz otpada) briše i red indeksa, zahteve i stanice (meta briše WordPress).
  */
 add_action(
 	'before_delete_post',
@@ -735,6 +765,7 @@ function fc_listing_increment( $id, $field = 'views' ) {
 	if ( $kind && in_array( $field, fc_listing_columns( $kind ), true ) ) {
 		$wpdb->query( $wpdb->prepare( 'UPDATE ' . fc_listing_table( $kind ) . " SET `$field` = `$field` + 1 WHERE post_id = %d", $id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 		fc_listing_cache_clear( $id );
+		update_post_meta( $id, '_fc_' . $field, (int) fc_listing_field( $id, $field ) );
 	}
 }
 
@@ -752,8 +783,12 @@ function fc_listing_claim_lock( $id, $company_id ) {
 	if ( ! $kind ) {
 		return false;
 	}
+	// Atomski UPDATE nad indeksom (zaključavanje), pa upis u meta.
 	$n = $wpdb->query( $wpdb->prepare( 'UPDATE ' . fc_listing_table( $kind ) . ' SET claim_company = %d WHERE post_id = %d AND claim_company = 0', $company_id, $id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
 	fc_listing_cache_clear( $id );
+	if ( 1 === (int) $n ) {
+		update_post_meta( $id, '_fc_claim_company', (int) $company_id );
+	}
 	return 1 === (int) $n;
 }
 

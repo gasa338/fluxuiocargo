@@ -6,7 +6,7 @@ nadograđivati (ugovori, ocene, e-potpis, PDF na serveru…). Sa berzom je povez
 | Fajl | Šta radi |
 |---|---|
 | `poslovi.php` | tab „Poslovi” (`/poslovi/`), poruke |
-| `inc/baza.php` | tabela `wp_fc_jobs` (preko filtera `fc_db_schema`) |
+| `inc/cpt-posao.php` | CPT `fc_posao`: spisak meta polja (status, strane, cena, datumi) + polja naloga `_fc_nalog_*` i potvrde `_fc_potvrda_*`, meta box-ovi i kolone u adminu |
 | `inc/poslovi.php` | statusi, čitanje, prelazi, uloga firme, **saradnja** (`fc_saradnja_broj`, `fc_partneri`, `fc_saradnja_oznaka`) |
 | `inc/akcije.php` | admin-post akcije, mejlovi (`fc_job_notify`) |
 | `inc/integracija.php` | `fc_listing_claimed` → posao, `fc_listing_reopened` → otkaz, istorija, broj u meniju |

@@ -18,4 +18,4 @@ $types   = fc_company_types();
 	<tr><td><strong><?php esc_html_e( 'Kontakt', 'fluxiocargo' ); ?></strong></td><td><?php echo esc_html( $user ? $user->display_name . ' - ' . $user->user_email : '' ); ?></td></tr>
 	<tr><td><strong><?php esc_html_e( 'Telefon', 'fluxiocargo' ); ?></strong></td><td><?php echo esc_html( $company->phone ); ?></td></tr>
 </table>
-<?php echo fc_email_button( admin_url( 'admin.php?page=fc-companies&edit=' . $company->id ), __( 'Otvori u administraciji', 'fluxiocargo' ) ); // phpcs:ignore ?>
+<?php echo fc_email_button( admin_url( 'post.php?post=' . $company->id . '&action=edit' ), __( 'Otvori u administraciji', 'fluxiocargo' ) ); // phpcs:ignore ?>

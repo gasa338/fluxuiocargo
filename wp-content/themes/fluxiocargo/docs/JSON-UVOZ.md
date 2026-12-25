@@ -29,8 +29,8 @@ Unos na sajtu radi paralelno – firma može i sama da objavljuje oglase; uvoz d
 
 | Redosled | Polje u JSON-u | Polje u bazi |
 |---|---|---|
-| 1 | `companies[].external_id` (= `company_external_id` u oglasu) | `fc_companies.external_id` |
-| 2 | `companies[].tax_id` (PIB, bez razmaka) | `fc_companies.tax_id` |
+| 1 | `companies[].external_id` (= `company_external_id` u oglasu) | meta firme `_fc_external_id` |
+| 2 | `companies[].tax_id` (PIB, bez razmaka) | meta firme `_fc_tax_id` |
 
 - Firma je prepoznata **i** `import_approved = 1` → oglasi se uvoze, oglas pripada toj firmi (kontakt = vlasnik firme
   ili `contact` iz oglasa).
@@ -260,8 +260,8 @@ Podešavanja (Berza → Uvoz → JSON uvoz):
 
 | Gde | Šta |
 |---|---|
-| `fc_companies.import_approved` | 1 = administrator je odobrio uvoz za firmu |
-| `fc_companies.external_id` | ID firme u izvoru (prepoznavanje) |
+| meta firme `_fc_import_approved` | 1 = administrator je odobrio uvoz za firmu |
+| meta firme `_fc_external_id` | ID firme u izvoru (prepoznavanje) |
 | `fc_listing_loads.source` / `fc_listing_trucks.source` | `site` (objavljeno na sajtu) ili ime izvora (`json` / `partner-berza`) |
 | `…external_id` | ID oglasa u izvoru; (`source`, `external_id`) je jedinstven ključ za izmene i brisanje |
 | `fc_listing_loads.from_address/_lat/_lng`, `to_…` | adresa i koordinate (NULL = nepoznato); `fc_listing_stops.address/lat/lng` za dodatna mesta |

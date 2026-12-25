@@ -2,12 +2,12 @@
 /**
  * Modul IMENIK (folder imenik/): lista firmi, lista vozača, profili, praćenje, pregledani oglasi.
  *
- *   imenik/imenik.php          – ovaj fajl: učitavanje, stranice, ekrani, lepi URL profila (/firma/12-naziv/)
+ *   imenik/imenik.php          – ovaj fajl: učitavanje, stranice, ekrani, pretraga firmi (WP_Query nad CPT fc_firma)
  *   imenik/inc/statistika.php  – brojke firme: aktivni i realizovani oglasi, preuzeti oglasi, pratioci, pregledi
  *   imenik/inc/pregledi.php    – evidencija ko je pregledao koji oglas (tabela fc_listing_views)
- *   imenik/inc/pracenje.php    – praćenje firme/prevoznika (tabela fc_follows) + mejl kad objavi oglas
+ *   imenik/inc/pracenje.php    – praćenje firme/prevoznika (user meta _fc_prati) + mejl kad objavi oglas
  *   imenik/views/lista.php     – ekran "Firme" i "Vozači" (filteri + kartice firmi)
- *   imenik/views/profil.php    – profil firme ili vozača
+ *   imenik/views/profil.php    – profil firme ili vozača (šablon single-fc_firma.php, URL /firma/{naziv}/)
  *   imenik/views/pregledano.php, pracenje.php – tabovi kontrolne table
  *   imenik/README.md           – dokumentacija
  *
@@ -48,9 +48,8 @@ add_filter(
 		return array_merge(
 			$stranice,
 			array(
-				'companies'       => array( __( 'Firme', 'fluxiocargo' ), 'firme', 'fc_firme' ),
-				'drivers'         => array( __( 'Vozači', 'fluxiocargo' ), 'vozaci', 'fc_vozaci' ),
-				'company_profile' => array( __( 'Profil firme', 'fluxiocargo' ), 'firma', 'fc_profil_firme' ),
+				'companies' => array( __( 'Firme', 'fluxiocargo' ), 'firme', 'fc_firme' ),
+				'drivers'   => array( __( 'Vozači', 'fluxiocargo' ), 'vozaci', 'fc_vozaci' ),
 			)
 		);
 	}
@@ -65,8 +64,9 @@ add_filter(
 		return array_merge(
 			$kodovi,
 			array(
-				'fc_firme'        => array( 'imenik/views/lista', array( 'lista' => 'companies' ) ),
-				'fc_vozaci'       => array( 'imenik/views/lista', array( 'lista' => 'drivers' ) ),
+				'fc_firme'  => array( 'imenik/views/lista', array( 'lista' => 'companies' ) ),
+				'fc_vozaci' => array( 'imenik/views/lista', array( 'lista' => 'drivers' ) ),
+				// Profil firme – koristi ga šablon single-fc_firma.php.
 				'fc_profil_firme' => array( 'imenik/views/profil', array() ),
 			)
 		);
@@ -108,55 +108,29 @@ add_filter(
 	20
 );
 add_filter( 'fc_zasticene_stranice', fn( $s ) => array_merge( $s, array( 'viewed', 'following' ) ) );
-add_filter( 'fc_seo_noindex_stranice', fn( $s ) => array_merge( $s, array( 'viewed', 'following', 'companies', 'drivers', 'company_profile' ) ) );
+add_filter( 'fc_seo_noindex_stranice', fn( $s ) => array_merge( $s, array( 'viewed', 'following', 'companies', 'drivers' ) ) );
 
 /**
- * Lep URL profila: /firma/12-naziv-firme/  →  stranica "Profil firme" sa ?fc_firma=12.
- */
-add_action(
-	'init',
-	function () {
-		add_rewrite_tag( '%fc_firma%', '([0-9]+)' );
-		$page = get_post( fc_page_id( 'company_profile' ) );
-		if ( $page ) {
-			add_rewrite_rule( '^' . $page->post_name . '/([0-9]+)(?:-[^/]*)?/?$', 'index.php?page_id=' . $page->ID . '&fc_firma=$matches[1]', 'top' );
-		}
-		$hash = md5( $page ? $page->post_name . $page->ID : '' );
-		if ( get_option( 'fc_imenik_rewrite' ) !== $hash ) {
-			flush_rewrite_rules( false );
-			update_option( 'fc_imenik_rewrite', $hash );
-		}
-	},
-	30
-);
-
-/**
- * URL profila firme.
- *
- * @param object|int $company Firma ili ID.
- * @return string
- */
-function fc_company_url( $company ) {
-	$company = is_object( $company ) ? $company : fc_get_company( (int) $company );
-	if ( ! $company ) {
-		return '';
-	}
-	$base = fc_page_url( 'company_profile' );
-	if ( get_option( 'permalink_structure' ) ) {
-		return trailingslashit( $base ) . (int) $company->id . '-' . sanitize_title( remove_accents( $company->name ) ) . '/';
-	}
-	return add_query_arg( 'fc_firma', (int) $company->id, $base );
-}
-
-/**
- * ID firme sa trenutne stranice profila.
+ * ID firme na stranici profila (CPT fc_firma – šablon single-fc_firma.php).
  *
  * @return int
  */
 function fc_imenik_trenutna_firma() {
-	$id = (int) get_query_var( 'fc_firma' );
-	return $id ? $id : absint( fc_request( 'fc_firma' ) );
+	return is_singular( 'fc_firma' ) ? (int) get_queried_object_id() : 0;
 }
+
+/**
+ * Profil firme je samo za prijavljene članove i ne indeksira se.
+ */
+add_filter(
+	'wp_robots',
+	function ( $robots ) {
+		if ( is_singular( 'fc_firma' ) ) {
+			$robots['noindex'] = true;
+		}
+		return $robots;
+	}
+);
 
 /**
  * Pretraga firmi za listu.
@@ -168,37 +142,48 @@ function fc_imenik_trenutna_firma() {
  * @return array ['items' => object[], 'total' => int]
  */
 function fc_imenik_pretraga( $types, $filters, $page = 1, $per = 24 ) {
-	global $wpdb;
-	$t     = fc_table( 'companies' );
-	$where = array( 'c.blocked = 0', 'c.type IN ' . fc_sql_in( $types ) );
-	if ( ! empty( $filters['q'] ) ) {
-		$like    = '%' . $wpdb->esc_like( $filters['q'] ) . '%';
-		$where[] = $wpdb->prepare( '(c.name LIKE %s OR c.city LIKE %s)', $like, $like );
-	}
+	$mq = array(
+		'relation' => 'AND',
+		array( 'key' => '_fc_type', 'value' => $types, 'compare' => 'IN' ),
+		array(
+			'relation' => 'OR',
+			array( 'key' => '_fc_blocked', 'value' => 0 ),
+			array( 'key' => '_fc_blocked', 'compare' => 'NOT EXISTS' ),
+		),
+		'proverena' => array(
+			'relation' => 'OR',
+			'proverena_da' => array( 'key' => '_fc_verified', 'type' => 'NUMERIC' ),
+			array( 'key' => '_fc_verified', 'compare' => 'NOT EXISTS' ),
+		),
+	);
 	if ( ! empty( $filters['country'] ) && fc_is_country( $filters['country'] ) ) {
-		$where[] = $wpdb->prepare( 'c.country = %s', strtoupper( $filters['country'] ) );
+		$mq[] = array( 'key' => '_fc_country', 'value' => strtoupper( $filters['country'] ) );
 	}
 	if ( ! empty( $filters['verified'] ) ) {
-		$where[] = 'c.verified = 1';
+		$mq[] = array( 'key' => '_fc_verified', 'value' => 1 );
 	}
 	if ( ! empty( $filters['type'] ) && in_array( $filters['type'], $types, true ) ) {
-		$where[] = $wpdb->prepare( 'c.type = %s', $filters['type'] );
+		$mq[] = array( 'key' => '_fc_type', 'value' => $filters['type'] );
 	}
-	// Samo firme koje imaju bar jednog člana (ne prazne/obrisane).
-	$where[] = 'EXISTS (SELECT 1 FROM ' . fc_table( 'members' ) . ' m WHERE m.company_id = c.id)';
-
-	$order = array(
-		'new'  => 'c.created_at DESC',
-		'name' => 'c.name ASC',
+	$redosled = array(
+		'new'  => array( 'date' => 'DESC' ),
+		'name' => array( 'title' => 'ASC' ),
 	);
-	$sql_order = $order[ $filters['sort'] ?? '' ] ?? 'c.verified DESC, c.name ASC';
-	$sql_where = implode( ' AND ', $where );
-
-	$total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $t c WHERE $sql_where" ); // phpcs:ignore WordPress.DB.PreparedSQL
-	$items = $wpdb->get_results( "SELECT c.* FROM $t c WHERE $sql_where ORDER BY $sql_order LIMIT " . (int) ( ( max( 1, $page ) - 1 ) * $per ) . ', ' . (int) $per ); // phpcs:ignore WordPress.DB.PreparedSQL
-
+	$args = array(
+		'post_type'      => 'fc_firma',
+		'post_status'    => 'publish',
+		'posts_per_page' => $per,
+		'paged'          => max( 1, $page ),
+		'fields'         => 'ids',
+		'meta_query'     => $mq, // phpcs:ignore WordPress.DB.SlowDBQuery
+		'orderby'        => $redosled[ $filters['sort'] ?? '' ] ?? array( 'proverena_da' => 'DESC', 'title' => 'ASC' ),
+	);
+	if ( ! empty( $filters['q'] ) ) {
+		$args['s'] = $filters['q']; // Naziv firme (grad: filter "Država" + naziv).
+	}
+	$q = new WP_Query( $args );
 	return array(
-		'items' => $items,
-		'total' => $total,
+		'items' => array_values( array_filter( array_map( 'fc_get_company', $q->posts ) ) ),
+		'total' => (int) $q->found_posts,
 	);
 }

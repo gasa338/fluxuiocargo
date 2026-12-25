@@ -1,0 +1,45 @@
+/**
+ * Izgled META PODATAKA na sajtu: specifikacije oglasa, podaci firme, polja naloga i potvrde u poslu.
+ * Koriste ih šabloni (berza/views/detalj-*, imenik/views/profil, poslovi/views/posao) kroz klase .fc-podaci-*.
+ * Boje dolaze iz theme.json (--wp--preset--color--*).
+ */
+.fc-podaci {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+	gap: .75rem 1.5rem;
+	margin: 0;
+}
+.fc-podaci-siroko { grid-column: 1 / -1; }
+.fc-podaci dt {
+	margin: 0;
+	color: var(--wp--preset--color--muted, #5b5d7a);
+	font-size: .75rem;
+}
+.fc-podaci dd {
+	margin: .1rem 0 0;
+	color: var(--wp--preset--color--secondary, #050038);
+	font-weight: 600;
+	white-space: pre-line;
+}
+.fc-podaci-istaknuto {
+	padding: .75rem 1rem;
+	border-radius: 1rem;
+	background: var(--wp--preset--color--primary-soft, #eceffe);
+}
+.fc-podaci-istaknuto dd { color: var(--wp--preset--color--primary, #4262ff); font-size: 1.125rem; }
+
+/* Forme sa meta poljima na sajtu (iste klase kao u adminu) */
+.fc-meta-red { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem; }
+.fc-meta-polje-siroko { grid-column: 1 / -1; }
+.fc-meta-oznaka { display: block; margin-bottom: .35rem; font-size: .875rem; font-weight: 600; color: var(--wp--preset--color--secondary, #050038); }
+.fc-meta-unos {
+	width: 100%;
+	padding: .6rem .9rem;
+	border: 1px solid var(--wp--preset--color--border, #e6e8f2);
+	border-radius: .75rem;
+	background: #fff;
+	font: inherit;
+}
+.fc-meta-unos:focus { outline: 2px solid var(--wp--preset--color--primary, #4262ff); outline-offset: 1px; }
+.fc-meta-cekiraj { display: flex; align-items: center; gap: .5rem; font-weight: 600; font-size: .875rem; }
+.fc-meta-opis { margin: .25rem 0 0; font-size: .75rem; color: var(--wp--preset--color--muted, #5b5d7a); }
